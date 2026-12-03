@@ -1,0 +1,12 @@
+{
+  "name": "modareb-elkanba-fpl",
+  "version": "1.0.0",
+  "private": true,
+  "description": "مساعد الفانتازي — مدرب الكنبة: public FPL assistant (static site + Vercel serverless proxy for the FPL API)",
+  "scripts": {
+    "dev": "node dev/server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
