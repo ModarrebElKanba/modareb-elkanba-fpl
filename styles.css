@@ -311,3 +311,15 @@ h2{font-size:20px;margin:0 0 4px;display:flex;align-items:center;gap:8px}
 .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--neon),var(--neon2));box-shadow:0 0 8px var(--neon)}
 .tabbar a .ic{position:relative}
 .screen .gross-note{font-size:13px;color:#9fd8b0;margin:-2px 0 4px;opacity:.9}
+
+.foot-brand{display:flex;align-items:center;justify-content:center;gap:8px}
+.sofa-mini{width:26px;height:26px;color:var(--neon);filter:drop-shadow(0 0 3px rgba(57,255,136,.7))}
+
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.sofa-title{margin:6px auto 0;line-height:0}
+.sofa-hero{display:block;width:min(340px,92vw);height:auto;margin:0 auto;color:var(--neon);overflow:visible}
+.sofa-lines,.sofa-ball{filter:drop-shadow(0 0 3px var(--neon)) drop-shadow(0 0 10px rgba(57,255,136,.55));animation:sofaglow 3s ease-in-out infinite}
+.sofa-text{font-family:Cairo,system-ui,sans-serif;font-weight:900;font-size:37px;fill:#f2fff7;paint-order:stroke;stroke:#04140c;stroke-width:6px;
+  filter:drop-shadow(0 0 4px rgba(255,255,255,.6)) drop-shadow(0 0 12px rgba(57,255,136,.8));animation:sofaglow 3s ease-in-out infinite}
+@keyframes sofaglow{0%,100%{opacity:.86}50%{opacity:1}}
+@media (prefers-reduced-motion:reduce){.sofa-lines,.sofa-ball,.sofa-text{animation:none}}
