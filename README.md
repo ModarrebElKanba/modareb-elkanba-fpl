@@ -9,16 +9,52 @@ The app has three pages (bottom nav, hash routes):
 - `#/compare` «قارن» — compare 2–3 Premier League players side by side (search by English or common Arabic name, or club code like LIV); `#/compare/411,166` opens a comparison directly. The «قارن» button in a player's details sheet opens it with that player pre-filled.
 - `#/rate` «قيّم تشكيلتي» — AI lineup rating (coming soon; placeholder)
 
-On «فريقي» a visitor types their FPL team ID and gets:
+On «فريقي» (open to everyone, no login) a visitor types their FPL team ID and gets:
 
-- live gameweek points (live match data × captain multiplier, minus hits), total, overall rank, bank
-- full lineup on a pitch + the bench «الدكة — الكنبة», each player tappable for a details sheet
-  (this-GW breakdown, season stats, status/chance of playing, next 3 fixtures with difficulty and expected points)
-- top-3 captain picks for the next gameweek and up to 3 transfer suggestions within budget,
-  from a simple expected-points model — always labelled «توقعات تقريبية» (approximate predictions)
-- next deadline in Cairo time
+- big live gameweek points with the GW number, total, **رانك الجولة** (GW rank) and **الرانك الكلي** (overall rank) with ▲▼ vs last GW.
+  While FPL hasn't published the GW rank yet it shows «بيتحدّث بعد الماتشات».
+- GW **highest** score and **average** (bootstrap-static `events[].highest_score` / `average_entry_score`) vs the user's points.
+- the starting XI as a real **formation on a pitch** (FWD top → GK bottom, e.g. 3-5-2), C/V badges, live points per player,
+  and the bench «الدكة — الكنبة». Tap any player → details sheet.
+- **live auto-subs** like official FPL (`applyAutoSubs` in app.js): a starter with 0 minutes whose matches are all finished
+  (`finished`/`finished_provisional`, or no match) is replaced by the first bench player in bench order who played;
+  GK only for GK; formation must keep ≥1 GK, ≥3 DEF, ≥2 MID, ≥1 FWD. If the captain didn't play the vice gets the armband
+  (×2/×3). Shown with ↑/↓ icons and «🔁 تبديل تلقائي». After the GW, FPL's own `automatic_subs` list is used. Bench Boost → no subs.
+- **provisional bonus** from BPS (fixtures `stats.bps`, official tie rules) until FPL confirms bonus — marked `+Nb`.
+- **leagues** (`entry/{id}/` → `leagues.classic` / `leagues.h2h`): private classic, H2H, and big system leagues collapsed.
+  Tap a league → `#/league/c{id}` (or `h{id}`) standings, 50 per page with «اللي بعده», a dropdown to switch leagues.
+  During a live GW the visible page's points/totals are computed live (≤50 picks requests, 3 at a time, cached 2 min,
+  stops on 429); otherwise the official numbers. Tap a manager → `#/team/{entryId}` (shareable) renders his team the same way,
+  with «رجوع للدوري».
+- **توب 10 آلاف** card from `data/top10k.json` (see below): top-10k average vs yours, top-5 captaincy %, and each of your
+  players' top-10k ownership on the pitch and in the details sheet.
+- captain picks + transfer suggestions for the next GW (own team only), always «توقعات تقريبية».
 
-The team ID is remembered in the visitor's own browser (localStorage). A link like `/?team=4527390` opens a team directly.
+Live refresh: about every 60 s while any GW match is being played (fixture started and not finished_provisional), every
+10 min otherwise; paused while the tab is hidden; players whose points changed flash. FPL only exposes another manager's
+picks for the current/started GW — before the deadline the next GW's picks are private, so the app always shows the current GW.
+
+`#/rate` «قيّم تشكيلتي» is a «قريب» placeholder for now (rating work is paused; the WIP code is kept outside the repo).
+
+### Accounts (Supabase)
+
+Team search stays open. «قارن» (and later «قيّم تشكيلتي») need an account: e-mail + password via Supabase
+(project `ucxtktsjsgilsvyjtbwd`, publishable client key in app.js). Google sign-in is wired but hidden
+(`GOOGLE_ENABLED=false`) until the Google provider is configured in Supabase. Privacy page: `#/privacy`.
+**Note:** with "Confirm email" ON, Supabase's built-in mailer only sends to the project team's own addresses
+(and 2 mails/hour), so public sign-ups won't receive the confirmation mail. Either turn "Confirm email" OFF
+(Authentication → Sign In / Providers → Email) or add custom SMTP (Brevo/Resend…) before launch.
+
+### Refreshing «توب 10 آلاف» (once per GW)
+
+```
+python3 scripts/top10k.py            # ~2,000 of the top 10k (every 5th), 1 request at a time + 0.3 s delay
+```
+
+It reads league 314 (Overall) standings pages 1–200, samples every 5th entry, fetches their current-GW picks,
+and writes `data/top10k.json` (`gw`, `updated`, `sample`, `avg_points`, `captains`, `ownership`, `eo`). It stops
+immediately on any HTTP 429 (no retries) and leaves the old file untouched. Run it after the deadline (captaincy /
+ownership) and again after the GW ends (final average), then commit `data/top10k.json`. Takes ~20–30 min. To be scheduled later.
 
 ## How it works
 
@@ -29,7 +65,6 @@ The team ID is remembered in the visitor's own browser (localStorage). A link li
   (`s-maxage` 60–600 s depending on the endpoint) so many visitors don't hit FPL repeatedly.
   If FPL answers 429 the function passes 429 back with `Retry-After: 60` and never retries; the page then
   pauses its auto-refresh.
-- The page refreshes itself every 2 minutes while it is open and visible.
 
 ### The prediction model (approximate)
 
@@ -42,7 +77,7 @@ for players with few minutes, it is rough — the UI says so.
 
 1. Go to <https://vercel.com/signup> → **Continue with GitHub** → sign in as **ModarrebElKanba** (Hobby plan, free).
 2. **Add New… → Project** → import the repository **modareb-elkanba-fpl** (grant Vercel access to it if asked).
-3. Framework preset: **Other**. Leave build command and output directory empty. **No environment variables are needed.**
+3. Framework preset: **Other**. Leave build command and output directory empty. No environment variables are needed for the current pages.
 4. Press **Deploy**. The site goes live at `https://<project-name>.vercel.app` (e.g. `modareb-elkanba-fpl.vercel.app`).
 5. Optional: Project → Settings → Domains to add a custom domain later.
 
