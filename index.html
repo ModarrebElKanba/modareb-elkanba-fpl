@@ -12,34 +12,56 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Aref+Ruqaa:wght@700&family=Cairo:wght@400;600;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="fonts.css?v=5" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="fonts.css?v=5"></noscript>
+<link rel="stylesheet" href="styles.css?v=5">
 </head>
 <body>
 <div class="bgfx" aria-hidden="true"></div>
+<div class="floaters" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
 <div class="pitch-lines" aria-hidden="true"></div>
 <main class="wrap">
   <div class="acct-bar" id="acctBar"></div>
-  <header class="studio-head">
-    <div class="neon-sign" aria-label="استوديو الكنبة"><span>استوديو الكنبة</span></div>
-    <h1 class="sofa-title"><span class="sr">مساعد الفانتازي</span>
-    <svg class="sofa-hero" viewBox="0 0 340 170" aria-hidden="true">
-      <g class="sofa-lines" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M58 104V62a20 20 0 0 1 20-20h184a20 20 0 0 1 20 20v42"/>
-        <path d="M170 44v34" opacity=".55"/>
-        <path d="M32 106a16 16 0 0 1 32 0v14h212v-14a16 16 0 0 1 32 0v30a8 8 0 0 1-8 8H40a8 8 0 0 1-8-8z"/>
-        <path d="M64 120v12h212v-12" opacity=".7"/>
-        <path d="M170 120v12" opacity=".55"/>
-        <path d="M50 144v12M290 144v12"/>
-        <path d="M72 128c30 4 60 4 98 0M170 128c38 4 68 4 98 0" opacity=".35" stroke-width="2.5"/>
+  <header class="studio-head art-head">
+    <svg class="splats" viewBox="0 0 380 300" aria-hidden="true" preserveAspectRatio="xMidYMid slice">
+      <defs>
+        <filter id="rough"><feTurbulence type="fractalNoise" baseFrequency=".035" numOctaves="2" seed="7"/><feDisplacementMap in="SourceGraphic" scale="14"/></filter>
+      </defs>
+      <g filter="url(#rough)">
+        <path class="sp sp1" d="M70 70c18-22 52-18 60 6 6 18 30 10 32 28 2 20-24 22-30 38-8 22-44 22-56 4-10-14-34-10-36-28-2-20 18-30 30-48z"/>
+        <circle class="sp sp1" cx="150" cy="58" r="6"/><circle class="sp sp1" cx="40" cy="132" r="4"/>
+        <path class="sp sp2" d="M262 40c20-10 46 2 48 22 1 14 22 18 18 34-4 18-28 12-38 26-12 16-40 10-44-8-3-14-24-20-18-36 6-18 18-28 34-38z"/>
+        <circle class="sp sp2" cx="334" cy="44" r="5"/><circle class="sp sp2" cx="236" cy="138" r="3.5"/>
+        <path class="sp sp3" d="M180 190c16-14 44-10 50 8 4 12 22 10 22 24 0 16-20 16-28 28-10 14-36 10-40-6-3-12-20-14-18-28 2-12 6-18 14-26z"/>
+        <circle class="sp sp3" cx="262" cy="200" r="4"/><circle class="sp sp3" cx="160" cy="262" r="5"/>
+        <path class="sp sp4" d="M40 210c12-12 34-8 38 6 3 10 18 8 18 20 0 12-16 14-22 22-8 10-28 8-30-6-2-9-14-12-12-22 1-9 3-14 8-20z"/>
+        <path class="sp sp4" d="M318 180c10-8 26-4 28 6 2 8 14 8 12 18-2 10-14 8-20 16-6 8-20 4-22-6-1-8-10-10-8-18 1-7 4-11 10-16z"/>
       </g>
-      <g fill="currentColor" opacity=".9"><circle cx="112" cy="58" r="3"/><circle cx="228" cy="58" r="3"/></g>
-      <g class="sofa-ball" transform="translate(292 78) rotate(-12)">
-        <circle r="13" fill="#04140c" stroke="currentColor" stroke-width="3"/>
-        <path d="M0-5l5 3.5-2 6h-6l-2-6z" fill="currentColor"/>
-        <path d="M0-5V-13M5 -1.5l7.5-3M3 4.5l5 7M-3 4.5l-5 7M-5-1.5l-7.5-3" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/>
-      </g>
-      <text class="sofa-text" x="168" y="116" text-anchor="middle" transform="rotate(-3 168 116)">مساعد الفانتازي</text>
     </svg>
+    <div class="logo-mark" aria-hidden="true">
+      <svg viewBox="0 0 200 110">
+        <g class="sofa-lines" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M40 62V36a14 14 0 0 1 14-14h92a14 14 0 0 1 14 14v26"/>
+          <path d="M100 23v32" opacity=".55"/>
+          <path d="M20 64a11 11 0 0 1 22 0v8h116v-8a11 11 0 0 1 22 0v20a6 6 0 0 1-6 6H26a6 6 0 0 1-6-6z"/>
+          <path d="M42 72v9h116v-9" opacity=".7"/>
+          <path d="M100 72v9" opacity=".55"/>
+          <path d="M32 90v9M168 90v9"/>
+        </g>
+        <g fill="currentColor"><circle cx="72" cy="38" r="2.6"/><circle cx="128" cy="38" r="2.6"/></g>
+        <g transform="translate(176 50)"><g class="sofa-ball">
+          <circle r="11" fill="#04140c" stroke="#fff36b" stroke-width="2.6"/>
+          <path d="M0-4.5l4.3 3-1.7 5h-5.2l-1.7-5z" fill="#fff36b"/>
+          <path d="M0-4.5V-11M4.3-1.5l6.3-2.5M2.6 3.5l4.2 6M-2.6 3.5l-4.2 6M-4.3-1.5l-6.3-2.5" stroke="#fff36b" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+        </g></g>
+      </svg>
+    </div>
+    <div class="sign-split" role="img" aria-label="استوديو الكنبة">
+      <span class="half half-a"><b>استوديو</b></span>
+      <span class="half half-b"><b>الكنبة</b></span>
+    </div>
+    <h1 class="art-title"><span>مساعد الفانتازي</span>
+      <svg class="brush-line" viewBox="0 0 300 22" preserveAspectRatio="none" aria-hidden="true"><path d="M6 14C60 4 110 18 160 10s96-2 134 4" fill="none" stroke="url(#bl)" stroke-width="7" stroke-linecap="round"/><defs><linearGradient id="bl" x1="0" x2="1"><stop offset="0" stop-color="#39ff88"/><stop offset=".5" stop-color="#fff36b"/><stop offset="1" stop-color="#ff4fd8"/></linearGradient></defs></svg>
     </h1>
   </header>
 
@@ -145,6 +167,6 @@
   </div>
 </div>
 
-<script src="app.js"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>
