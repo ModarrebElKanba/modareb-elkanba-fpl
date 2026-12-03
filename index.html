@@ -2,6 +2,7 @@
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8">
+<script>try{var l=new URLSearchParams(location.search).get("lang")||localStorage.getItem("mk_lang");if(l==="en"){document.documentElement.lang="en";document.documentElement.dir="ltr";}}catch(e){}</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#04140c">
 <title>مساعد الفانتازي — مدرب الكنبة</title>
@@ -12,15 +13,19 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Aref+Ruqaa:wght@700&family=Cairo:wght@400;600;700;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="fonts.css?v=6" media="print" onload="this.media='all'">
-<noscript><link rel="stylesheet" href="fonts.css?v=6"></noscript>
-<link rel="stylesheet" href="styles.css?v=6">
+<link rel="stylesheet" href="fonts.css?v=7" media="print" onload="this.media='all'">
+<noscript><link rel="stylesheet" href="fonts.css?v=7"></noscript>
+<link rel="stylesheet" href="styles.css?v=7">
 </head>
 <body>
 <div class="bgfx" aria-hidden="true"></div>
 <div class="floaters" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
 <div class="pitch-lines" aria-hidden="true"></div>
 <main class="wrap">
+  <div class="topbar">
+    <a class="home-btn" id="homeBtn" href="#/home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.2 12 4l9 7.2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.5 10v9.5h4.6v-5.6h3.8v5.6h4.6V10" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/></svg><span data-i18n="home">الرئيسية</span></a>
+    <div class="lang-tog" role="group" aria-label="Language / اللغة"><button type="button" data-lang="ar" lang="ar">ع</button><i aria-hidden="true">|</i><button type="button" data-lang="en" lang="en">EN</button></div>
+  </div>
   <div class="acct-bar" id="acctBar"></div>
   <header class="studio-head art-head">
     <svg class="splats" viewBox="0 0 380 300" aria-hidden="true" preserveAspectRatio="xMidYMid slice">
@@ -38,7 +43,7 @@
         <path class="sp sp4" d="M318 180c10-8 26-4 28 6 2 8 14 8 12 18-2 10-14 8-20 16-6 8-20 4-22-6-1-8-10-10-8-18 1-7 4-11 10-16z"/>
       </g>
     </svg>
-    <div class="logo-mark" aria-hidden="true">
+    <div class="logo-mark" aria-hidden="true" title="Home">
       <svg viewBox="0 0 200 110">
         <g class="sofa-lines" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
           <path d="M40 62V36a14 14 0 0 1 14-14h92a14 14 0 0 1 14 14v26"/>
@@ -56,29 +61,30 @@
         </g></g>
       </svg>
     </div>
-    <div class="sign-one" role="img" aria-label="استوديو الكنبة">
-      <span class="w w-a">استوديو</span><i class="sep" aria-hidden="true"></i><span class="w w-b">الكنبة</span>
+    <div class="sign-one" role="img" aria-label="استوديو الكنبة" data-i18n-aria="signAria">
+      <span class="w w-a" data-i18n="signA">استوديو</span><i class="sep" aria-hidden="true"></i><span class="w w-b" data-i18n="signB">الكنبة</span>
     </div>
-    <h1 class="art-title"><span>مساعد الفانتازي</span>
+    <h1 class="art-title"><span data-i18n="title">مساعد الفانتازي</span>
       <svg class="brush-line" viewBox="0 0 300 22" preserveAspectRatio="none" aria-hidden="true"><path d="M6 14C60 4 110 18 160 10s96-2 134 4" fill="none" stroke="url(#bl)" stroke-width="7" stroke-linecap="round"/><defs><linearGradient id="bl" x1="0" x2="1"><stop offset="0" stop-color="#39ff88"/><stop offset=".5" stop-color="#fff36b"/><stop offset="1" stop-color="#ff4fd8"/></linearGradient></defs></svg>
     </h1>
   </header>
 
   <div id="page-team" class="page">
   <section id="entry" class="card entry-card">
-    <label for="teamId">رقم فريقك في الفانتازي</label>
+    <label for="teamId" data-i18n="teamLabel">رقم فريقك في الفانتازي</label>
     <div class="entry-row">
       <input id="teamId" inputmode="numeric" pattern="[0-9]*" placeholder="مثلاً 4527390" autocomplete="off">
-      <button id="go" class="btn-neon">يلا</button>
+      <button id="go" class="btn-neon" data-i18n="go">يلا</button>
     </div>
     <details class="howto">
-      <summary>ألاقي رقم فريقي فين؟</summary>
-      <p>افتح موقع الفانتازي من المتصفح ← Points. الرقم هيبقى في اللينك بعد كلمة <b>entry</b>، مثلاً: <span dir="ltr">.../entry/<b>4527390</b>/event/13</span></p>
+      <summary data-i18n="howSum">ألاقي رقم فريقي فين؟</summary>
+      <p data-i18n="howP">افتح موقع الفانتازي من المتصفح ← Points. الرقم هيبقى في اللينك بعد كلمة <b>entry</b>، مثلاً: <span dir="ltr">.../entry/<b>4527390</b>/event/13</span></p>
     </details>
     <p id="entryErr" class="err" hidden></p>
   </section>
+  <div id="homeMy" hidden></div>
 
-  <div id="loading" class="loading" hidden><div class="ball"></div><span>بنجيب أرقامك…</span></div>
+  <div id="loading" class="loading" hidden><div class="ball"></div><span data-i18n="loading">بنجيب أرقامك…</span></div>
   <section id="dash" hidden></section>
   </div>
 
@@ -86,8 +92,8 @@
     <div id="gate-compare" class="gate-slot" hidden></div>
     <div id="compareInner">
     <section class="card">
-      <h2>⚖️ قارن بين اللاعبين</h2>
-      <p class="note">دوّر على أي لاعب في الدوري بالاسم (عربي أو إنجليزي) أو بالنادي، واختار لحد 3 لاعيبة.</p>
+      <h2 data-i18n="cmpH">⚖️ قارن بين اللاعبين</h2>
+      <p class="note" data-i18n="cmpNote">دوّر على أي لاعب في الدوري بالاسم (عربي أو إنجليزي) أو بالنادي، واختار لحد 3 لاعيبة.</p>
       <div class="search-box">
         <input id="cmpSearch" type="search" placeholder="مثلاً هالاند أو Haaland أو LIV" autocomplete="off" dir="auto">
       </div>
@@ -95,7 +101,7 @@
       <div id="cmpPicked" class="cmp-picked"></div>
       <p id="cmpErr" class="err" hidden></p>
     </section>
-    <div id="cmpLoading" class="loading" hidden><div class="ball"></div><span>بنجيب اللاعيبة…</span></div>
+    <div id="cmpLoading" class="loading" hidden><div class="ball"></div><span data-i18n="cmpLoading">بنجيب اللاعيبة…</span></div>
     <section id="cmpOut"></section>
     </div>
   </div>
@@ -104,11 +110,15 @@
     <div id="gate-rate" class="gate-slot" hidden></div>
     <div id="rateInner">
       <section class="card soon-card">
-        <span class="soon-badge">قريب 🔜</span>
-        <h2>🤖 قيّم تشكيلتي</h2>
-        <p class="note">مدرب الكنبة هيقيّم تشكيلتك: درجة من 10، نقط القوة والضعف، ونصيحة تبديل وكابتن. استنونا 😉</p>
+        <span class="soon-badge" data-i18n="soon">قريب 🔜</span>
+        <h2 data-i18n="rateH">🤖 قيّم تشكيلتي</h2>
+        <p class="note" data-i18n="rateNote">مدرب الكنبة هيقيّم تشكيلتك: درجة من 10، نقط القوة والضعف، ونصيحة تبديل وكابتن. استنونا 😉</p>
       </section>
     </div>
+  </div>
+
+  <div id="page-watch" class="page" hidden>
+    <div id="watchBox"></div>
   </div>
 
   <div id="page-league" class="page" hidden>
@@ -120,7 +130,7 @@
   </div>
 
   <div id="page-privacy" class="page" hidden>
-    <section class="card privacy">
+    <section class="card privacy" data-i18n="privacy">
       <h2>🔒 سياسة الخصوصية</h2>
       <p>«مساعد الفانتازي» تطبيق مجاني ومش رسمي من صفحة <b>مدرب الكنبة</b>. الكلام هنا بسيط وواضح:</p>
       <h4>إيه اللي بنحفظه؟</h4>
@@ -142,21 +152,22 @@
   </div>
 
   <footer class="foot">
-    <p class="foot-brand"><svg class="sofa-mini" viewBox="0 0 64 64" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 30V22a6 6 0 0 1 6-6h24a6 6 0 0 1 6 6v8"/><path d="M32 16v15"/><path d="M8 30a5 5 0 0 1 10 0v4h28v-4a5 5 0 0 1 10 0v12a3 3 0 0 1-3 3H11a3 3 0 0 1-3-3z"/><path d="M18 34v6h28v-6"/><path d="M32 34v6"/><path d="M13 45v4M51 45v4"/></g><g fill="currentColor"><circle cx="23" cy="23" r="1.4"/><circle cx="41" cy="23" r="1.4"/></g></svg><span>تابع مدرب الكنبة</span></p>
+    <p class="foot-brand"><svg class="sofa-mini" viewBox="0 0 64 64" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 30V22a6 6 0 0 1 6-6h24a6 6 0 0 1 6 6v8"/><path d="M32 16v15"/><path d="M8 30a5 5 0 0 1 10 0v4h28v-4a5 5 0 0 1 10 0v12a3 3 0 0 1-3 3H11a3 3 0 0 1-3-3z"/><path d="M18 34v6h28v-6"/><path d="M32 34v6"/><path d="M13 45v4M51 45v4"/></g><g fill="currentColor"><circle cx="23" cy="23" r="1.4"/><circle cx="41" cy="23" r="1.4"/></g></svg><span data-i18n="follow">تابع مدرب الكنبة</span></p>
     <div class="socials">
       <a href="https://www.instagram.com/modareb.elkanba" target="_blank" rel="noopener">Instagram</a>
       <a href="https://www.tiktok.com/@modareb.elkanba" target="_blank" rel="noopener">TikTok</a>
       <a href="https://www.facebook.com/Modareb.elkanaba" target="_blank" rel="noopener">Facebook</a>
     </div>
-    <p class="fine"><a href="#/privacy">سياسة الخصوصية</a></p>
-    <p class="fine">الأرقام من موقع الفانتازي الرسمي. الترشيحات توقعات تقريبية من مدرب الكنبة، مش ضمان. تطبيق غير رسمي ومالوش علاقة بالدوري الإنجليزي.</p>
+    <p class="fine"><a href="#/privacy" data-i18n="privacyLink">سياسة الخصوصية</a></p>
+    <p class="fine" data-i18n="fine">الأرقام من موقع الفانتازي الرسمي. الترشيحات توقعات تقريبية من مدرب الكنبة، مش ضمان. تطبيق غير رسمي ومالوش علاقة بالدوري الإنجليزي.</p>
   </footer>
 </main>
 
-<nav class="tabbar" aria-label="صفحات التطبيق">
-  <a href="#/team" data-page="team"><span class="ic">⚽</span><span>فريقي</span></a>
-  <a href="#/compare" data-page="compare"><span class="ic">⚖️</span><span>قارن</span></a>
-  <a href="#/rate" data-page="rate"><span class="ic">🤖<i class="dot-soon">قريب</i></span><span>قيّم تشكيلتي</span></a>
+<nav class="tabbar" aria-label="صفحات التطبيق" data-i18n-aria="navAria">
+  <a href="#/team" data-page="team"><span class="ic">⚽</span><span data-i18n="tabTeam">فريقي</span></a>
+  <a href="#/compare" data-page="compare"><span class="ic">⚖️</span><span data-i18n="tabCmp">قارن</span></a>
+  <a href="#/watch" data-page="watch"><span class="ic">👀</span><span data-i18n="tabWatch">لعيبة تتابعها</span></a>
+  <a href="#/rate" data-page="rate"><span class="ic">🤖<i class="dot-soon" data-i18n="soonDot">قريب</i></span><span data-i18n="tabRate">قيّم تشكيلتي</span></a>
 </nav>
 
 <div id="sheet" class="sheet-overlay" hidden>
@@ -166,6 +177,6 @@
   </div>
 </div>
 
-<script src="app.js?v=5"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>
