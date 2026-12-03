@@ -3,7 +3,13 @@
 Public Fantasy Premier League assistant for the followers of **مدرب الكنبة**
 ([Instagram](https://www.instagram.com/modareb.elkanba) · [TikTok](https://www.tiktok.com/@modareb.elkanba) · [Facebook](https://www.facebook.com/Modareb.elkanaba)).
 
-A visitor types their FPL team ID and gets:
+The app has three pages (bottom nav, hash routes):
+
+- `#/team` «فريقي» — the team dashboard below
+- `#/compare` «قارن» — compare 2–3 Premier League players side by side (search by English or common Arabic name, or club code like LIV); `#/compare/411,166` opens a comparison directly. The «قارن» button in a player's details sheet opens it with that player pre-filled.
+- `#/rate` «قيّم تشكيلتي» — AI lineup rating (coming soon; placeholder)
+
+On «فريقي» a visitor types their FPL team ID and gets:
 
 - live gameweek points (live match data × captain multiplier, minus hits), total, overall rank, bank
 - full lineup on a pitch + the bench «الدكة — الكنبة», each player tappable for a details sheet

@@ -333,7 +333,8 @@
     const sh = $("#sheet");
     sh.querySelector(".sheet-head").innerHTML = head;
     const body = sh.querySelector(".sheet-body");
-    body.innerHTML = gw + statusHtml + season + nextHtml;
+    body.innerHTML = gw + statusHtml + season + nextHtml + `<div class="sheet-actions"><button class="btn-neon" id="sheetCmp">⚖️ قارن ${esc(e.web_name)} بلاعب تاني</button></div>`;
+    body.querySelector("#sheetCmp").onclick = () => { closeSheet(); location.hash = "#/compare/" + e.id; };
     body.scrollTop = 0;
     sh.hidden = false; document.body.classList.add("locked");
     sh.querySelector(".x").onclick = closeSheet;
@@ -341,6 +342,189 @@
   function closeSheet() { $("#sheet").hidden = true; document.body.classList.remove("locked"); }
   $("#sheet").addEventListener("click", (ev) => { if (ev.target.id === "sheet") closeSheet(); });
   document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") closeSheet(); });
+
+
+  /* ---------------- compare page ---------------- */
+  const AR_ALIAS = {
+    "هالاند": "Haaland", "صلاح": "M.Salah", "مرموش": "Marmoush", "فيرتز": "Wirtz", "ويرتز": "Wirtz", "ساكا": "Saka",
+    "بالمر": "Palmer", "روجرز": "Rogers", "جاكسون": "N.Jackson", "ايزاك": "Isak", "إيزاك": "Isak", "برونو": "B.Fernandes",
+    "اوديجارد": "Ødegaard", "أوديجارد": "Ødegaard", "رايا": "Raya", "ماكبيرني": "McBurnie", "رودوني": "Rudoni",
+    "كالفرت لوين": "Calvert-Lewin", "شيركي": "Cherki", "تشيركي": "Cherki", "جيبس وايت": "Gibbs-White", "ايميجا": "Emegha",
+    "إيميجا": "Emegha", "كودوس": "Kudus", "تافيرنييه": "Tavernier", "بارنز": "Barnes", "جاكيه": "Jacquet", "دي كويبر": "De Cuyper",
+    "فان هيكه": "Van Hecke", "ترافورد": "Trafford", "سيمينيو": "Semenyo", "جاكبو": "Gakpo", "رايس": "Rice", "جيوكيريس": "Gyökeres",
+    "فودين": "Foden", "سون": "Son", "واتكينز": "Watkins", "مبيومو": "Mbeumo", "كونيا": "Cunha", "ايكيتيكي": "Ekitiké", "إيكيتيكي": "Ekitiké",
+    "جواو بيدرو": "João Pedro", "ستروان": "Strand Larsen", "فان دايك": "Virgil", "جفارديول": "Gvardiol", "دوكو": "Doku",
+    "ريجنرز": "Reijnders", "ايفانيلسون": "Evanilson", "إيفانيلسون": "Evanilson", "جروس": "Groß", "كروبي": "Kroupi.Jr", "فيربروجن": "Verbruggen",
+  };
+  const norm = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ø/gi, "o").replace(/ß/g, "ss").replace(/[.\-'’ ]/g, "").toLowerCase();
+  const normAr = (s) => String(s || "").replace(/[\u064B-\u0652]/g, "").replace(/[أإآ]/g, "ا").replace(/ة/g, "ه").replace(/ى/g, "ي").replace(/\s+/g, " ").trim();
+  const photoUrl = (e) => `https://resources.premierleague.com/premierleague25/photos/players/110x140/${e.code}.png`;
+  const photoAlt = (e) => `https://resources.premierleague.com/premierleague/photos/players/110x140/p${e.code}.png`;
+  const imgTag = (e, cls = "") => `<img class="${cls}" src="${photoUrl(e)}" alt="" loading="lazy" data-alt="${photoAlt(e)}" data-gk="${e.element_type === 1 ? 1 : 0}">`;
+  function wireImgs(root) {
+    root.querySelectorAll("img[data-alt]").forEach((im) => {
+      im.onerror = () => {
+        if (im.dataset.alt) { const a = im.dataset.alt; im.dataset.alt = ""; im.src = a; return; }
+        const d = document.createElement("span"); d.className = "ph"; d.innerHTML = shirt(im.dataset.gk === "1"); im.replaceWith(d);
+      };
+    });
+  }
+  let CMP = { ids: [], loaded: false };
+
+  async function ensureBase() {
+    if (S.bs && S.fx && S.model) return true;
+    $("#cmpLoading").hidden = false; $("#cmpErr").hidden = true;
+    try { await loadBase(); return true; }
+    catch (e) {
+      $("#cmpErr").textContent = e.code === "rate" ? "موقع الفانتازي زحمة دلوقتي 😅 جرّب كمان دقيقة." : "حصلت مشكلة في جلب البيانات من موقع الفانتازي. جرّب تاني بعد شوية.";
+      $("#cmpErr").hidden = false; return false;
+    } finally { $("#cmpLoading").hidden = true; }
+  }
+
+  function searchPlayers(q) {
+    q = (q || "").trim(); if (q.length < 2) return [];
+    const qa = normAr(q);
+    const aliasHits = new Set();
+    Object.entries(AR_ALIAS).forEach(([ar, wn]) => { if (normAr(ar).includes(qa) || (qa.length >= 3 && qa.includes(normAr(ar)))) aliasHits.add(norm(wn)); });
+    const qn = norm(q);
+    const tm = S.bs.teams.filter((t) => qn.length >= 3 && (norm(t.short_name) === qn || norm(t.name).startsWith(qn))).map((t) => t.id);
+    const scored = [];
+    S.bs.elements.forEach((e) => {
+      if (e.removed) return;
+      const wn = norm(e.web_name), full = norm(e.first_name + e.second_name), sec = norm(e.second_name), kn = norm(e.known_name);
+      let sc = 0;
+      if (aliasHits.has(wn)) sc = 100;
+      else if (qn && wn === qn) sc = 90;
+      else if (qn && (wn.startsWith(qn) || sec.startsWith(qn))) sc = 70;
+      else if (qn && qn.length >= 3 && (full.includes(qn) || wn.includes(qn) || (kn && kn.includes(qn)))) sc = 50;
+      else if (tm.includes(e.team)) sc = 30;
+      if (sc) scored.push([sc + Math.min(e.total_points, 200) / 1000, e]);
+    });
+    return scored.sort((a, b) => b[0] - a[0]).slice(0, 8).map((x) => x[1]);
+  }
+
+  function renderResults() {
+    const q = $("#cmpSearch").value;
+    const list = S.bs ? searchPlayers(q) : [];
+    const box = $("#cmpResults");
+    if (q.trim().length >= 2 && !list.length) { box.innerHTML = `<p class="empty">مش لاقيين لاعب بالاسم ده 🤔 جرّب الاسم بالإنجليزي.</p>`; return; }
+    box.innerHTML = list.map((e) => {
+      const on = CMP.ids.includes(e.id);
+      return `<button class="cmp-res" data-add="${e.id}">${imgTag(e)}<div><b>${esc(e.web_name)}</b><small>${esc(team(e.team)?.name)} • ${POS[e.element_type][1]} • £${(e.now_cost / 10).toFixed(1)}m</small></div><span class="add">${on ? "✓" : "+"}</span></button>`;
+    }).join("");
+    wireImgs(box);
+    box.querySelectorAll("[data-add]").forEach((b) => (b.onclick = () => addCmp(+b.dataset.add)));
+  }
+
+  function addCmp(id) {
+    if (CMP.ids.includes(id)) { CMP.ids = CMP.ids.filter((x) => x !== id); }
+    else {
+      if (CMP.ids.length >= 3) { $("#cmpErr").textContent = "أقصى حاجة 3 لاعيبة — شيل واحد الأول."; $("#cmpErr").hidden = false; return; }
+      CMP.ids.push(id);
+    }
+    $("#cmpErr").hidden = true;
+    $("#cmpSearch").value = ""; $("#cmpResults").innerHTML = "";
+    syncCmpHash(); renderCompare();
+  }
+  function syncCmpHash() {
+    const h = "#/compare" + (CMP.ids.length ? "/" + CMP.ids.join(",") : "");
+    if (location.hash !== h) history.replaceState(null, "", location.pathname + location.search + h);
+  }
+
+  function renderCompare() {
+    const picked = $("#cmpPicked"), out = $("#cmpOut");
+    const ps = CMP.ids.map(el).filter(Boolean);
+    picked.innerHTML = ps.map((e) => `<span class="pick-chip">${esc(e.web_name)}<button data-rm="${e.id}" aria-label="شيل">✕</button></span>`).join("");
+    picked.querySelectorAll("[data-rm]").forEach((b) => (b.onclick = () => addCmp(+b.dataset.rm)));
+    if (ps.length < 2) {
+      out.innerHTML = `<section class="card"><p class="empty">${ps.length ? "اختار لاعب كمان عشان نقارن 👆" : "اختار لاعبين من البحث فوق عشان نقارن بينهم 👆"}</p></section>`;
+      return;
+    }
+    const n = ps.length, cols = `grid-template-columns:repeat(${n},1fr)`;
+    const X = S.model.xp, gw1 = S.model.gws[0];
+    const m90 = (e) => Math.max(e.minutes, 1) / 90;
+    const best = [...ps].sort((a, b) => X[b.id].next - X[a.id].next);
+    const top = best[0], gap = X[top.id].next - X[best[1].id].next;
+
+    const heads = `<div class="cmp-heads" style="${cols}">${ps.map((e) => `<div class="cmp-head ${e.id === top.id && gap >= 0.3 ? "best" : ""}">
+      <div class="photo">${imgTag(e)}</div><b>${esc(e.web_name)}</b><small>${esc(short(e.team))} • ${POS[e.element_type][1]}</small><small>£${(e.now_cost / 10).toFixed(1)}m • ملكية ${esc(e.selected_by_percent)}%</small></div>`).join("")}</div>`;
+
+    const verdict = gap < 0.3
+      ? `<div class="verdict">متقاربين أوي للجولة ${gw1} 🤝 — ${esc(top.web_name)} متقدم بشعرة<small>توقعات تقريبية من مدرب الكنبة، مش ضمان</small></div>`
+      : `<div class="verdict">الأفضل للجولة الجاية: ${esc(top.web_name)} 🔥 — ${X[top.id].next.toFixed(1)} نقطة متوقعة<small>توقعات تقريبية من مدرب الكنبة، مش ضمان</small></div>`;
+
+    // rows: [label, getter, mode] mode: "max" | "none" | "txt"
+    const num = (v) => parseFloat(v) || 0;
+    const rows = [
+      ["sec", "التوقعات"],
+      [`نقط متوقعة الجولة ${gw1}`, (e) => X[e.id].next, "max", (v) => v.toFixed(1)],
+      [`نقط متوقعة آخر ${S.model.gws.length} جولات`, (e) => X[e.id].sum, "max", (v) => v.toFixed(1)],
+      ["الماتشات الجاية", null, "fx"],
+      ["حالته", null, "status"],
+      ["sec", "الموسم كله"],
+      ["نقط الموسم", (e) => e.total_points, "max"],
+      ["الفورمة", (e) => num(e.form), "max", (v) => v.toFixed(1)],
+      ["معدل نقط / ماتش", (e) => num(e.points_per_game), "max", (v) => v.toFixed(1)],
+      ["أهداف", (e) => e.goals_scored, "max"],
+      ["أسيست", (e) => e.assists, "max"],
+      ["كلين شيت", (e) => e.clean_sheets, "max"],
+      ["بونص", (e) => e.bonus, "max"],
+      ["دقايق", (e) => e.minutes, "max", (v) => nf.format(v)],
+      ["xG لكل 90 دقيقة", (e) => num(e.expected_goals) / m90(e), "max", (v) => v.toFixed(2)],
+      ["xA لكل 90 دقيقة", (e) => num(e.expected_assists) / m90(e), "max", (v) => v.toFixed(2)],
+      ["مؤشر ICT", (e) => num(e.ict_index), "max", (v) => v.toFixed(1)],
+      ["نقط لكل مليون", (e) => e.total_points / (e.now_cost / 10), "max", (v) => v.toFixed(1)],
+    ];
+    const body = rows.map((r) => {
+      if (r[0] === "sec") return `<h4 class="cmp-sec">${r[1]}</h4>`;
+      const [lbl, get, mode, fmt] = r;
+      let cells;
+      if (mode === "fx") {
+        cells = ps.map((e) => `<div class="v txt">${S.model.gws.map((g) => {
+          const fl = S.model.tf[e.team + "-" + g] || [];
+          if (!fl.length) return `<span class="fxl">GW${g} —</span>`;
+          return fl.map((f) => `<span class="fxl">${esc(short(f.opp))} ${f.home ? "(H)" : "(A)"} <span class="fdr fdr-${f.fdr}">${f.fdr}</span></span>`).join("");
+        }).join("")}</div>`);
+      } else if (mode === "status") {
+        cells = ps.map((e) => { const st = statusInfo(e); return `<div class="v txt ${st.cls}">${esc(st.txt)}</div>`; });
+      } else {
+        const vals = ps.map(get), mx = Math.max(...vals);
+        const allEq = vals.every((v) => Math.abs(v - vals[0]) < 1e-9);
+        cells = vals.map((v) => `<div class="v ${!allEq && Math.abs(v - mx) < 1e-9 ? "win" : ""}">${esc(fmt ? fmt(v) : v)}</div>`);
+      }
+      return `<div class="cmp-row"><div class="lbl">${lbl}</div><div class="vals" style="${cols}">${cells.join("")}</div></div>`;
+    }).join("");
+
+    out.innerHTML = `<section class="card">${heads}${verdict}${body}
+      <p class="note" style="margin-top:12px">الأخضر = الأحسن في السطر ده. الأرقام من موقع الفانتازي الرسمي، والنقط المتوقعة <b>توقعات تقريبية</b>. صعوبة الماتش: 1 سهل ← 5 صعب جداً، (H) على ملعبه، (A) بره.</p></section>`;
+    wireImgs(out);
+  }
+
+  async function showCompare(param) {
+    if (!(await ensureBase())) return;
+    if (param !== undefined) {
+      const ids = param.split(",").map((x) => +x).filter((x) => x && el(x));
+      ids.forEach((id) => { if (!CMP.ids.includes(id) && CMP.ids.length < 3) CMP.ids.push(id); });
+      syncCmpHash();
+    }
+    renderResults(); renderCompare();
+  }
+  let searchT = null;
+  $("#cmpSearch").addEventListener("input", () => { clearTimeout(searchT); searchT = setTimeout(async () => { if (await ensureBase()) renderResults(); }, 120); });
+
+  /* ---------------- router ---------------- */
+  function route() {
+    const h = location.hash || "#/team";
+    const m = h.match(/^#\/(team|compare|rate)(?:\/([\d,]+))?/);
+    const page = m ? m[1] : "team";
+    S.page = page;
+    ["team", "compare", "rate"].forEach((p) => { $("#page-" + p).hidden = p !== page; });
+    document.querySelectorAll(".tabbar a").forEach((a) => a.classList.toggle("on", a.dataset.page === page));
+    if (!$("#sheet").hidden) closeSheet();
+    window.scrollTo(0, 0);
+    if (page === "compare") showCompare(m && m[2]);
+  }
+  window.addEventListener("hashchange", route);
 
   /* ---------------- boot ---------------- */
   function submit() {
@@ -354,7 +538,8 @@
   const qs = new URLSearchParams(location.search).get("team");
   const saved = (qs && qs.replace(/\D/g, "")) || localStorage.getItem(LS_KEY);
   if (saved) { $("#teamId").value = saved; loadTeam(saved); }
+  route();
 
   // gentle auto refresh every 2 minutes while visible (cached at the edge, so cheap)
-  S.timer = setInterval(() => { if (S.teamId && !document.hidden && $("#sheet").hidden) loadTeam(S.teamId, { quiet: true }); }, 120000);
+  S.timer = setInterval(() => { if (S.teamId && !document.hidden && $("#sheet").hidden && S.page === "team") loadTeam(S.teamId, { quiet: true }); }, 120000);
 })();

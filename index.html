@@ -24,6 +24,7 @@
     <p class="tag">تشكيلتك مضمونة والنتيجة مش مسؤوليتي 😂⚽</p>
   </header>
 
+  <div id="page-team" class="page">
   <section id="entry" class="card entry-card">
     <label for="teamId">رقم فريقك في الفانتازي</label>
     <div class="entry-row">
@@ -39,6 +40,31 @@
 
   <div id="loading" class="loading" hidden><div class="ball"></div><span>بنجيب أرقامك…</span></div>
   <section id="dash" hidden></section>
+  </div>
+
+  <div id="page-compare" class="page" hidden>
+    <section class="card">
+      <h2>⚖️ قارن بين اللاعبين</h2>
+      <p class="note">دوّر على أي لاعب في الدوري بالاسم (عربي أو إنجليزي) أو بالنادي، واختار لحد 3 لاعيبة.</p>
+      <div class="search-box">
+        <input id="cmpSearch" type="search" placeholder="مثلاً هالاند أو Haaland أو LIV" autocomplete="off" dir="auto">
+      </div>
+      <div id="cmpResults" class="cmp-results"></div>
+      <div id="cmpPicked" class="cmp-picked"></div>
+      <p id="cmpErr" class="err" hidden></p>
+    </section>
+    <div id="cmpLoading" class="loading" hidden><div class="ball"></div><span>بنجيب اللاعيبة…</span></div>
+    <section id="cmpOut"></section>
+  </div>
+
+  <div id="page-rate" class="page" hidden>
+    <section class="card soon-card">
+      <div class="soon-badge">قريب</div>
+      <h2>🤖 قيّم تشكيلتي</h2>
+      <p>هنا هتدخل رقم فريقك، ومدرب الكنبة يقيّم تشكيلتك: درجة من 10، نقط القوة، نقط الضعف، ونصيحة للجولة الجاية.</p>
+      <p class="note">الميزة دي لسه بتتعمل… استنّاها قريب 🔥</p>
+    </section>
+  </div>
 
   <footer class="foot">
     <p>تابع مدرب الكنبة</p>
@@ -50,6 +76,12 @@
     <p class="fine">الأرقام من موقع الفانتازي الرسمي. الترشيحات توقعات تقريبية من مدرب الكنبة، مش ضمان. تطبيق غير رسمي ومالوش علاقة بالدوري الإنجليزي.</p>
   </footer>
 </main>
+
+<nav class="tabbar" aria-label="صفحات التطبيق">
+  <a href="#/team" data-page="team"><span class="ic">⚽</span><span>فريقي</span></a>
+  <a href="#/compare" data-page="compare"><span class="ic">⚖️</span><span>قارن</span></a>
+  <a href="#/rate" data-page="rate"><span class="ic">🤖</span><span>قيّم تشكيلتي</span><i class="dot-soon">قريب</i></a>
+</nav>
 
 <div id="sheet" class="sheet-overlay" hidden>
   <div class="sheet" role="dialog" aria-modal="true">
