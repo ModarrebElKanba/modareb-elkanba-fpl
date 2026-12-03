@@ -370,11 +370,12 @@
     const same = T.gw === v.cur.id;
     const upd = new Date(T.updated);
     const caps = T.captains.map((c) => `<div class="bar-row"><span dir="ltr">${esc(c.name)}</span><div class="bar"><i style="width:${Math.min(100, c.pct)}%"></i></div><b>${c.pct}%</b></div>`).join("");
-    const diff = v.gross - T.avg_points;
+    const tAvg = T.avg_points_after_hits != null ? T.avg_points_after_hits : T.avg_points;
+    const diff = v.net - tAvg;
     return `<section class="card"><h2>🔝 توب 10 آلاف</h2>
       <p class="note">عيّنة من توب 10 آلاف · ${nf.format(T.sample)} فريق · الجولة ${T.gw} · آخر تحديث ${fmtDate.format(upd)}${same ? "" : " (لسه متحدّثتش للجولة دي)"}</p>
-      ${same ? `<div class="cmp3"><div class="stat"><b>${v.gross}</b><span>نقطك</span></div><div class="stat"><b>${T.avg_points}</b><span>متوسط توب 10k</span></div><div class="stat"><b class="${diff >= 0 ? "pos" : "neg"}" dir="ltr">${diff >= 0 ? "+" : ""}${diff.toFixed(1)}</b><span>الفرق</span></div></div>
-      <p class="note" style="margin-top:6px">متوسط التوب بيتحسب من النقط الرسمية وقت التحديث؛ نقطك لايف.</p>` : ""}
+      ${same ? `<div class="cmp3"><div class="stat"><b>${v.net}</b><span>نقطك</span></div><div class="stat"><b>${tAvg}</b><span>متوسط توب 10k</span></div><div class="stat"><b class="${diff >= 0 ? "pos" : "neg"}" dir="ltr">${diff >= 0 ? "+" : ""}${diff.toFixed(1)}</b><span>الفرق</span></div></div>
+      <p class="note" style="margin-top:6px">متوسط التوب بيتحسب من النقط الرسمية وقت التحديث بعد خصم التبديلات؛ نقطك لايف بعد الخصم.</p>` : ""}
       <h4 class="lg-h">الكابتن عند التوب</h4>${caps}
       ${same ? `<p class="note" style="margin-top:6px">الرقم الصغير تحت كل لاعب في الملعب = نسبة امتلاكه عند التوب 10k.</p>` : ""}
     </section>`;
@@ -387,12 +388,11 @@
     const rows = [4, 3, 2, 1].map((t) => `<div class="row">${byType(t).map(plBtn).join("")}</div>`).join("");
     const formation = [2, 3, 4].map((t) => byType(t).length).join("-");
     const deadline = v.next ? `⏰ ديدلاين الجولة ${v.next.id}: ${fmtDate.format(new Date(v.next.deadline_time))} بتوقيت القاهرة` : "";
-    const hit = v.eh.event_transfers_cost ? ` • تبديلات <span dir="ltr">−${v.eh.event_transfers_cost}</span>` : "";
-    const gwr = v.gwRank ? `<b>${nf.format(v.gwRank)}</b>` : `<b class="sm">بيتحدّث بعد الماتشات</b>`;
+        const gwr = v.gwRank ? `<b>${nf.format(v.gwRank)}</b>` : `<b class="sm">بيتحدّث بعد الماتشات</b>`;
     const ovr = v.overall ? `<b>${nf.format(v.overall)} ${arrow(v.overall, v.prevOverall)}</b>` : `<b class="sm">بيتحدّث بعد الماتشات</b>`;
     const prov = !v.gwFinished && (v.gwRank || v.overall) ? `<p class="note c">الرانك من آخر تحديث رسمي لموقع الفانتازي — بيتحدّث بعد الماتشات.</p>` : "";
     const hi = v.cur.highest_score, avg = v.cur.average_entry_score;
-    const vsAvg = avg ? v.gross - avg : null;
+    const vsAvg = avg ? v.net - avg : null;
     const subsTxt = v.subs.length ? `<div class="subs-box"><b>🔁 تبديل تلقائي</b>${v.subs.map((x) => `<span><span class="sub out">↓</span> ${esc(x.out.web_name)} ← <span class="sub in">↑</span> ${esc(x.inn.web_name)}</span>`).join("")}</div>` : "";
     const vcTxt = v.vcUsed ? `<div class="subs-box"><b>👑 الكابتن ملعبش</b><span>شارة الكابتن راحت للنايب ونقطه اتضاعفت.</span></div>` : "";
     const back = !v.isOwn ? `<div class="back-row">${sessionStorage.getItem("mk_back") ? `<a class="btn-ghost" href="${esc(sessionStorage.getItem("mk_back"))}">→ رجوع للدوري</a>` : ""}<a class="btn-ghost" href="#/team" id="myTeam">فريقي أنا</a></div>` : "";
@@ -422,7 +422,7 @@
         <div class="team-bar"><div><div class="team-name" dir="auto">${esc(teamName)}</div><div class="team-sub" dir="auto">${esc(manager)}</div></div>
           ${v.isOwn ? `<button class="btn-ghost" id="change">غيّر الفريق</button>` : ""}</div>
         <div class="screen"><div class="lbl">${v.anyLive ? '<span class="live-dot"></span>لايف • ' : ""}نقط الجولة ${v.cur.id}</div>
-          <div class="big">${v.gross}</div><div class="lbl">${v.chip ? `شيب: ${esc(v.chip)} • ` : ""}نقط الدكة ${v.benchPts}${hit}</div></div>
+          <div class="big">${v.net}</div>${v.eh.event_transfers_cost ? `<div class="lbl gross-note"><span dir="ltr">${v.gross}</span> قبل خصم <span dir="ltr">−${v.eh.event_transfers_cost}</span></div>` : ""}<div class="lbl">${v.chip ? `شيب: ${esc(v.chip)} • ` : ""}نقط الدكة ${v.benchPts}</div></div>
         <div class="stats">
           <div class="stat"><b>${nf.format(v.liveTotal)}</b><span>الإجمالي</span></div>
           <div class="stat">${gwr}<span>رانك الجولة</span></div>
@@ -750,15 +750,16 @@
 
 
   /* ---------------- accounts (Supabase Auth) ---------------- */
+  const AUTH_ENABLED = false; // accounts paused (March, 4 Dec): flip to true to bring back sign-up/sign-in + the compare gate
   const SUPABASE_URL = "https://ucxtktsjsgilsvyjtbwd.supabase.co";
   const SUPABASE_KEY = "sb_publishable_dRl6KIAVP6ItwNJrevvqjQ_jM7_msZD"; // public client key (safe in the browser)
   const GOOGLE_ENABLED = false; // flip to true once the Google provider is configured in Supabase
-  const GATED = ["compare"]; // team search by ID stays open to everyone; add "rate" back when «قيّم تشكيلتي» ships
+  const GATED = AUTH_ENABLED ? ["compare"] : []; // team search by ID stays open to everyone; add "rate" back when «قيّم تشكيلتي» ships
   const NEXT_KEY = "mk_next";
   const BOOT_HASH = location.hash, BOOT_SEARCH = location.search; // captured before Supabase cleans the URL
   let sb = null;
   try {
-    if (window.supabase && window.supabase.createClient) {
+    if (AUTH_ENABLED && window.supabase && window.supabase.createClient) {
       sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
         auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: "implicit" },
       });
@@ -803,6 +804,7 @@
 
   function renderAcct() {
     const bar = $("#acctBar"); if (!bar) return;
+    if (!AUTH_ENABLED) { bar.innerHTML = ""; bar.hidden = true; return; }
     const s = AUTH.session;
     if (s && s.user) {
       const em = s.user.email || "حسابي";
@@ -942,7 +944,8 @@
   function route() {
     const h = location.hash || "#/team";
     const m = h.match(/^#\/(team|compare|rate|login|privacy|league)(?:\/([\w,]+))?(?:\/(\d+))?/);
-    const page = m ? m[1] : "team";
+    let page = m ? m[1] : "team";
+    if (page === "login" && !AUTH_ENABLED) { history.replaceState(null, "", "#/team"); page = "team"; }
     S.page = page;
     PAGES.forEach((p) => { $("#page-" + p).hidden = p !== (page === "league" ? "league" : page); });
     document.querySelectorAll(".tabbar a").forEach((a) => a.classList.toggle("on", a.dataset.page === (page === "league" ? "team" : page)));
@@ -986,7 +989,14 @@
   if (saved) $("#teamId").value = saved;
   fetch("data/top10k.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).then((d) => { if (d && d.gw) { S.t10 = d; if (S.view && S.page === "team") render(); } }).catch(() => {});
   renderAcct();
-  initAuth().finally(route);
+  if (AUTH_ENABLED) {
+    // load supabase-js only when accounts are on
+    const sc = document.createElement("script");
+    sc.src = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js";
+    sc.onload = () => { try { sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: "implicit" } }); } catch (_) { sb = null; } initAuth().finally(route); };
+    sc.onerror = () => route();
+    document.head.appendChild(sc);
+  } else route();
 
   // live auto refresh: ~60s while a GW match is being played, every 10 min otherwise; paused while the tab is hidden
   function refreshNow() {

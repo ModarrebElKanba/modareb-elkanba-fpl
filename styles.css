@@ -310,3 +310,4 @@ h2{font-size:20px;margin:0 0 4px;display:flex;align-items:center;gap:8px}
 .bar{height:10px;border-radius:6px;background:rgba(255,255,255,.08);overflow:hidden}
 .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--neon),var(--neon2));box-shadow:0 0 8px var(--neon)}
 .tabbar a .ic{position:relative}
+.screen .gross-note{font-size:13px;color:#9fd8b0;margin:-2px 0 4px;opacity:.9}
