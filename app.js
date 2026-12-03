@@ -262,12 +262,15 @@
       return { pick: p, e, lv: L ? L.lv : null, pts: L ? L.pts : 0, provBonus: L ? L.provBonus : 0, mins: L ? L.mins : 0, started, finished, noGame: fxs.length === 0, done: fxs.length === 0 || finished };
     });
   }
-  function liveScore(picks, live, gw) {
+  // prevTotal = official total after the previous GW (FPL's own entry_history.total_points lags behind live points)
+  function liveScore(picks, live, gw, prevTotal) {
     const squad = squadFrom(picks, live, gw);
     const subs = applyAutoSubs(squad, picks.active_chip, picks.automatic_subs);
     const gross = subs.xi.reduce((a, s) => a + s.pts * s.mult, 0) + (picks.active_chip === "bboost" ? subs.bench.reduce((a, s) => a + s.pts, 0) : 0);
     const eh = picks.entry_history;
-    return { squad, ...subs, gross, net: gross - (eh.event_transfers_cost || 0), liveTotal: eh.total_points - eh.points + gross };
+    const net = gross - (eh.event_transfers_cost || 0);
+    const base = Number.isFinite(prevTotal) ? prevTotal : eh.total_points - eh.points + (eh.event_transfers_cost || 0);
+    return { squad, ...subs, gross, net, liveTotal: base + net };
   }
 
   function leagueList(entry) {
@@ -280,7 +283,9 @@
 
   function compute(entry, picks, live, hist, cur, next) {
     const eh = picks.entry_history;
-    const sc = liveScore(picks, live, cur.id);
+    const prevH0 = hist?.current?.find((h) => h.event === cur.id - 1);
+    const prevTotal = prevH0 ? prevH0.total_points : (cur.id === 1 || (hist?.current && !hist.current.some((h) => h.event < cur.id)) ? 0 : undefined);
+    const sc = liveScore(picks, live, cur.id, prevTotal);
     const { squad, xi, bench } = sc;
     const benchPts = picks.active_chip === "bboost" ? 0 : bench.reduce((a, s) => a + s.pts, 0);
     const ownTeams = {}; squad.forEach((s) => (ownTeams[s.e.team] = (ownTeams[s.e.team] || 0) + 1));
@@ -480,7 +485,9 @@
             try {
               const pk = S.pk[r.entry] && Date.now() - S.pk[r.entry].at < 120000 ? S.pk[r.entry].d : await api(`entry/${r.entry}/event/${cur.id}/picks/`);
               S.pk[r.entry] = { d: pk, at: Date.now() };
-              const sc = liveScore(pk, live, cur.id);
+              // standings total/event_total stay consistent with each other; derive last GW's total from them
+              const prevT = Number.isFinite(r.total) && Number.isFinite(r.event_total) ? r.total - r.event_total + (pk.entry_history?.event_transfers_cost || 0) : undefined;
+              const sc = liveScore(pk, live, cur.id, prevT);
               liveRows[r.entry] = { gw: sc.net, total: sc.liveTotal };
             } catch (e) { if (e.code === "rate") stopped = true; }
           }
