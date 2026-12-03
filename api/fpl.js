@@ -5,11 +5,13 @@ const BASE = "https://fantasy.premierleague.com/api/";
 // [regex, CDN cache seconds]
 const ROUTES = [
   [/^bootstrap-static\/$/, 300],
-  [/^fixtures\/$/, 300],
+  [/^fixtures\/$/, 60],
   [/^entry\/\d{1,10}\/$/, 120],
   [/^entry\/\d{1,10}\/history\/$/, 300],
-  [/^entry\/\d{1,10}\/event\/\d{1,2}\/picks\/$/, 120],
-  [/^event\/\d{1,2}\/live\/$/, 60],
+  [/^entry\/\d{1,10}\/event\/\d{1,2}\/picks\/$/, 60],
+  [/^event\/\d{1,2}\/live\/$/, 30],
+  [/^leagues-classic\/\d{1,9}\/standings\/\?page_standings=\d{1,5}$/, 60],
+  [/^leagues-h2h\/\d{1,9}\/standings\/\?page_standings=\d{1,5}$/, 60],
   [/^element-summary\/\d{1,4}\/$/, 600],
 ];
 

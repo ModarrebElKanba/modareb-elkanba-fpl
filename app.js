@@ -18,7 +18,7 @@
   });
   const nf = new Intl.NumberFormat("en-US");
 
-  let S = { bs: null, fx: null, teamId: null, model: null, view: null, timer: null, pausedUntil: 0 };
+  let S = { bs: null, fx: null, teamId: null, model: null, view: null, timer: null, pausedUntil: 0, pk: {}, prevPts: {}, lastRefresh: 0, t10: null };
 
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const clean = (s) => String(s ?? "").replace(/\uFFFD/g, "").trim();
@@ -131,61 +131,164 @@
     S.model = buildModel(bs, fx, next ? next.id : 38);
   }
 
-  async function loadTeam(id, { quiet } = {}) {
+  /* ---------------- live data (points + provisional bonus) ---------------- */
+  const curGw = () => S.bs.events.find((e) => e.is_current) || [...S.bs.events].reverse().find((e) => e.finished);
+  const nextGw = () => S.bs.events.find((e) => e.is_next);
+  const fxDone = (f) => f.finished || f.finished_provisional;
+  function gwLiveNow() { // any match of the current GW being played right now
+    const c = S.bs && curGw(); if (!c || !S.fx) return false;
+    return S.fx.some((f) => f.event === c.id && f.started && !fxDone(f));
+  }
+  function provisionalBonus(gw) { // FPL adds bonus ~1h after a match; until then rank BPS like the official rule (ties share)
+    const out = {};
+    S.fx.filter((f) => f.event === gw && f.started).forEach((f) => {
+      const st = (id) => (f.stats || []).find((s) => s.identifier === id);
+      const bonus = st("bonus"), bps = st("bps");
+      if (!bps || (bonus && (bonus.h.length || bonus.a.length))) return; // already confirmed
+      const all = [...bps.h, ...bps.a].filter((x) => x.value > 0);
+      all.forEach((x) => {
+        const rank = 1 + all.filter((y) => y.value > x.value).length;
+        const b = rank === 1 ? 3 : rank === 2 ? 2 : rank === 3 ? 1 : 0;
+        if (b) out[x.element] = (out[x.element] || 0) + b;
+      });
+    });
+    return out;
+  }
+  async function getLive(gw) {
+    if (S.live && S.live.gw === gw && Date.now() - S.live.at < 45000) return S.live;
+    const d = await api(`event/${gw}/live/`);
+    const prov = provisionalBonus(gw), map = {};
+    (d.elements || []).forEach((x) => { const pb = prov[x.id] || 0; map[x.id] = { lv: x, pts: x.stats.total_points + pb, mins: x.stats.minutes, provBonus: pb }; });
+    S.live = { gw, at: Date.now(), map };
+    return S.live;
+  }
+
+  async function fetchView(id) {
+    await loadBase();
+    const cur = curGw(), next = nextGw();
+    if (!cur) throw new ApiError("nopicks");
+    const [entry, picks, hist] = await Promise.all([
+      api(`entry/${id}/`),
+      api(`entry/${id}/event/${cur.id}/picks/`).catch((e) => { if (e.code === "notfound") return null; throw e; }),
+      api(`entry/${id}/history/`).catch(() => null),
+    ]);
+    if (!picks) throw new ApiError("nopicks"); // team created after the current GW (next GW picks stay private until the deadline)
+    const live = await getLive(cur.id);
+    return compute(entry, picks, live, hist, cur, next);
+  }
+
+  async function loadTeam(id, { quiet, own } = {}) {
     if (Date.now() < S.pausedUntil) return;
-    if (!quiet) { $("#loading").hidden = false; $("#entryErr").hidden = true; }
+    id = String(id);
+    if (!quiet) { $("#loading").hidden = false; $("#entryErr").hidden = true; if (S.teamId !== id) { $("#dash").hidden = true; S.prevPts = {}; } }
     try {
-      await loadBase();
-      const cur = S.bs.events.find((e) => e.is_current) || [...S.bs.events].reverse().find((e) => e.finished);
-      const next = S.bs.events.find((e) => e.is_next);
-      const entry = await api(`entry/${id}/`);
-      let picks = null, live = null;
-      if (cur) {
-        try { picks = await api(`entry/${id}/event/${cur.id}/picks/`); } catch (e) { if (e.code !== "notfound") throw e; }
-        live = await api(`event/${cur.id}/live/`);
+      const view = await fetchView(id);
+      if (S.teamId === id && S.view) S.prevPts = Object.fromEntries(S.view.squad.map((s) => [s.e.id, s.pts])); else S.prevPts = {};
+      S.teamId = id;
+      const saved = localStorage.getItem(LS_KEY);
+      view.isOwn = own || !saved || saved === id;
+      if (view.isOwn) {
+        localStorage.setItem(LS_KEY, id);
+        localStorage.setItem("mk_leagues", JSON.stringify(leagueList(view.entry).sort((a, b) => (a.league_type === "s") - (b.league_type === "s")).map((l) => ({ k: l.k, id: l.id, name: l.name }))));
       }
-      if (!picks) { // team created after current GW: use next GW picks are private, so show basic info
-        throw new ApiError("nopicks");
-      }
-      S.teamId = id; localStorage.setItem(LS_KEY, id);
-      S.view = compute(entry, picks, live, cur, next);
+      S.view = view; S.lastRefresh = Date.now();
       render();
       $("#entry").classList.add("compact");
     } catch (e) {
       if (quiet) { if (e.code === "rate") S.pausedUntil = Date.now() + 120000; return; }
-      const msg = {
-        notfound: "الرقم ده مش لاقيينله فريق 🤔 اتأكد منه تاني.",
-        rate: "موقع الفانتازي زحمة دلوقتي 😅 جرّب كمان دقيقة.",
-        nopicks: "الفريق ده لسه ملوش تشكيلة في الجولة الحالية.",
-      }[e.code] || "حصلت مشكلة في جلب البيانات من موقع الفانتازي. جرّب تاني بعد شوية.";
-      $("#entryErr").textContent = msg; $("#entryErr").hidden = false;
+      $("#entryErr").textContent = apiMsg(e); $("#entryErr").hidden = false;
       if (e.code === "rate") S.pausedUntil = Date.now() + 60000;
     } finally {
       $("#loading").hidden = true;
     }
   }
 
-  function compute(entry, picks, live, cur, next) {
-    const liveMap = {}; (live?.elements || []).forEach((x) => (liveMap[x.id] = x));
-    const eh = picks.entry_history;
-    const squad = picks.picks.map((p) => {
+  function apiMsg(e) {
+    return {
+      notfound: "الرقم ده مش لاقيينله فريق 🤔 اتأكد منه تاني.",
+      rate: "موقع الفانتازي زحمة دلوقتي 😅 جرّب كمان دقيقة.",
+      nopicks: "الفريق ده لسه ملوش تشكيلة في الجولة الحالية (تشكيلة الجولة الجاية بتبان بعد الديدلاين بس).",
+    }[e && e.code] || "حصلت مشكلة في جلب البيانات من موقع الفانتازي. جرّب تاني بعد شوية.";
+  }
+
+  /* auto-subs exactly like FPL: a starter with 0 minutes whose matches are all over is replaced by the first
+     bench player (in bench order) who played, GK only for GK, keeping min 1 GK / 3 DEF / 2 MID / 1 FWD.
+     If the captain didn't play, the vice gets the armband. */
+  function applyAutoSubs(squad, chip, official) {
+    const xi = squad.filter((s) => s.pick.position <= 11).sort((a, b) => a.pick.position - b.pick.position).map((s) => ({ ...s, mult: s.pick.multiplier }));
+    let bench = squad.filter((s) => s.pick.position > 11).sort((a, b) => a.pick.position - b.pick.position).map((s) => ({ ...s, mult: chip === "bboost" ? 1 : 0 }));
+    const subs = [];
+    const swap = (i, b) => {
+      const out = xi[i], inn = bench[b];
+      subs.push({ out: out.e, inn: inn.e });
+      xi[i] = { ...inn, mult: 1, subIn: true };
+      bench[b] = { ...out, mult: 0, subOut: true };
+    };
+    const capPick = xi.find((s) => s.pick.is_captain);
+    const capMult = capPick ? capPick.pick.multiplier : 2;
+    if (official && official.length) {
+      official.forEach((a) => { const i = xi.findIndex((s) => s.e.id === a.element_out), b = bench.findIndex((s) => s.e.id === a.element_in); if (i >= 0 && b >= 0) swap(i, b); });
+    } else if (chip !== "bboost") {
+      const count = (t) => xi.filter((s) => s.e.element_type === t).length;
+      const MIN = { 1: 1, 2: 3, 3: 2, 4: 1 };
+      xi.forEach((s, i) => {
+        if (s.mins > 0 || !s.done) return;
+        for (let b = 0; b < bench.length; b++) {
+          const c = bench[b];
+          if (c.subOut || c.mins === 0) continue;
+          const gk = s.e.element_type === 1, cgk = c.e.element_type === 1;
+          if (gk !== cgk) continue;
+          if (!gk && s.e.element_type !== c.e.element_type && count(s.e.element_type) - 1 < MIN[s.e.element_type]) continue;
+          swap(i, b); break;
+        }
+      });
+    }
+    // armband: captain didn't play (all his matches over) -> vice captain gets it
+    let vcUsed = false;
+    const cap = xi.find((s) => s.pick.is_captain) || bench.find((s) => s.pick.is_captain);
+    const vc = xi.find((s) => s.pick.is_vice_captain);
+    if (cap && cap.mins === 0 && cap.done && vc && vc.mins > 0) { cap.mult = 0; vc.mult = capMult; vcUsed = true; }
+    else if (cap && cap.subOut) cap.mult = 0;
+    bench = bench.map((s) => (chip === "bboost" ? { ...s, mult: 1 } : s));
+    return { xi, bench, subs, vcUsed };
+  }
+
+  function squadFrom(picks, live, gw) {
+    return picks.picks.map((p) => {
       const e = el(p.element);
-      const lv = liveMap[p.element];
-      const fxs = fixtureFor(e.team, cur.id);
-      const started = fxs.some((f) => f.started), finished = fxs.length > 0 && fxs.every((f) => f.finished || f.finished_provisional);
-      return { pick: p, e, lv, pts: lv ? lv.stats.total_points : 0, mins: lv ? lv.stats.minutes : 0, started, finished, noGame: fxs.length === 0 };
+      const L = live.map[p.element];
+      const fxs = fixtureFor(e.team, gw);
+      const started = fxs.some((f) => f.started), finished = fxs.length > 0 && fxs.every(fxDone);
+      return { pick: p, e, lv: L ? L.lv : null, pts: L ? L.pts : 0, provBonus: L ? L.provBonus : 0, mins: L ? L.mins : 0, started, finished, noGame: fxs.length === 0, done: fxs.length === 0 || finished };
     });
-    const starters = squad.filter((s) => s.pick.position <= 11);
-    const bench = squad.filter((s) => s.pick.position > 11);
-    const gross = starters.reduce((a, s) => a + s.pts * s.pick.multiplier, 0);
-    const benchPts = bench.reduce((a, s) => a + s.pts, 0);
-    const liveTotal = eh.total_points - eh.points + gross;
+  }
+  function liveScore(picks, live, gw) {
+    const squad = squadFrom(picks, live, gw);
+    const subs = applyAutoSubs(squad, picks.active_chip, picks.automatic_subs);
+    const gross = subs.xi.reduce((a, s) => a + s.pts * s.mult, 0) + (picks.active_chip === "bboost" ? subs.bench.reduce((a, s) => a + s.pts, 0) : 0);
+    const eh = picks.entry_history;
+    return { squad, ...subs, gross, net: gross - (eh.event_transfers_cost || 0), liveTotal: eh.total_points - eh.points + gross };
+  }
+
+  function leagueList(entry) {
+    const L = entry.leagues || {};
+    return [
+      ...(L.classic || []).map((l) => ({ ...l, k: "c" })),
+      ...(L.h2h || []).map((l) => ({ ...l, k: "h" })),
+    ];
+  }
+
+  function compute(entry, picks, live, hist, cur, next) {
+    const eh = picks.entry_history;
+    const sc = liveScore(picks, live, cur.id);
+    const { squad, xi, bench } = sc;
+    const benchPts = picks.active_chip === "bboost" ? 0 : bench.reduce((a, s) => a + s.pts, 0);
     const ownTeams = {}; squad.forEach((s) => (ownTeams[s.e.team] = (ownTeams[s.e.team] || 0) + 1));
     const bank = eh.bank / 10;
+    const prevH = hist?.current?.find((h) => h.event === cur.id - 1) || null;
 
     // captain picks for next GW (from the whole squad, available players)
-    // ranked by captain score (attack-weighted: goal/assist expected points count more), shown with total xPts
-    const capCands = squad.filter((s) => s.e.element_type > 1).map((s) => ({ s, xp: S.model.xp[s.e.id].next, score: S.model.xp[s.e.id].cap })).filter((c) => c.xp > 0).sort((a, b) => b.score - a.score).slice(0, 3);
+    const capCands = next ? squad.filter((s) => s.e.element_type > 1).map((s) => ({ s, xp: S.model.xp[s.e.id].next, score: S.model.xp[s.e.id].cap })).filter((c) => c.xp > 0).sort((a, b) => b.score - a.score).slice(0, 3) : [];
 
     // transfer suggestions (next 3 GWs), within bank + current price (selling price approx)
     const inSquad = new Set(squad.map((s) => s.e.id));
@@ -214,32 +317,85 @@
     }
 
     return {
-      entry, eh, cur, next, squad, starters, bench, gross, benchPts, liveTotal, bank,
+      entry, eh, cur, next, squad, xi, bench, subs: sc.subs, vcUsed: sc.vcUsed,
+      gross: sc.gross, net: sc.net, benchPts, liveTotal: sc.liveTotal, bank,
+      gwRank: eh.rank || null, prevGwRank: prevH ? prevH.rank : null,
+      overall: eh.overall_rank || entry.summary_overall_rank || null, prevOverall: prevH ? prevH.overall_rank : null,
       chip: picks.active_chip, capCands, transfers,
-      gwFinished: cur.finished || cur.data_checked, anyLive: squad.some((s) => s.started && !s.finished),
+      gwFinished: cur.finished || cur.data_checked, anyLive: gwLiveNow(),
       updated: new Date(),
     };
   }
 
   /* ---------------- render ---------------- */
+  const t10 = () => (S.t10 && S.view && S.t10.gw === S.view.cur.id ? S.t10 : null);
   function plBtn(s) {
-    const e = s.e, mult = s.pick.multiplier;
+    const e = s.e, mult = s.mult;
     let ptsTxt, dim = false;
     if (s.noGame) { ptsTxt = "مفيش ماتش"; dim = true; }
     else if (!s.started) { ptsTxt = "لسه"; dim = true; }
-    else ptsTxt = String(s.pts * (s.pick.position <= 11 ? Math.max(mult, 1) : 1));
-    const cap = s.pick.is_captain ? `<span class="cap">${S.view.chip === "3xc" ? "3x" : "C"}</span>` : s.pick.is_vice_captain ? `<span class="cap v">V</span>` : "";
+    else ptsTxt = String(s.pts * (mult > 1 ? mult : 1));
+    const capOn = s.pick.is_captain && !(S.view.vcUsed) && mult > 0;
+    const vcOn = s.pick.is_vice_captain && S.view.vcUsed;
+    const cap = capOn ? `<span class="cap">${S.view.chip === "3xc" ? "3x" : "C"}</span>` : vcOn ? `<span class="cap">${S.view.chip === "3xc" ? "3x" : "C"}</span>` : s.pick.is_captain ? `<span class="cap off">C</span>` : s.pick.is_vice_captain ? `<span class="cap v">V</span>` : "";
     const warn = e.status !== "a" ? `<span class="warn">!</span>` : "";
-    return `<button class="pl" data-id="${e.id}" aria-label="تفاصيل ${esc(e.web_name)}"><div class="shirt">${shirt(e.element_type === 1)}${cap}${warn}</div><span class="nm">${esc(e.web_name)}</span><span class="pt ${dim ? "dim" : ""}">${esc(ptsTxt)}</span></button>`;
+    const sub = s.subIn ? `<span class="sub in" title="تبديل تلقائي">↑</span>` : s.subOut ? `<span class="sub out" title="تبديل تلقائي">↓</span>` : "";
+    const changed = S.prevPts && S.prevPts[e.id] !== undefined && S.prevPts[e.id] !== s.pts;
+    const own = t10() && t10().ownership[e.id] !== undefined ? `<span class="own">10k ${Math.round(t10().ownership[e.id])}%</span>` : "";
+    const pb = s.provBonus ? `<i class="pb">+${s.provBonus}b</i>` : "";
+    return `<button class="pl ${changed ? "flash" : ""}" data-id="${e.id}" aria-label="تفاصيل ${esc(e.web_name)}"><div class="shirt">${shirt(e.element_type === 1)}${cap}${warn}${sub}</div><span class="nm">${esc(e.web_name)}</span><span class="pt ${dim ? "dim" : ""}">${esc(ptsTxt)}${pb}</span>${own}</button>`;
+  }
+  function arrow(now, prev) {
+    if (!now || !prev || now === prev) return `<span class="mv same">●</span>`;
+    return now < prev ? `<span class="mv up">▲</span>` : `<span class="mv down">▼</span>`;
+  }
+  const timeTxt = (d) => d.toLocaleTimeString("ar-EG-u-nu-latn", { timeZone: "Africa/Cairo", hour: "numeric", minute: "2-digit" });
+
+  function leaguesHtml(v) {
+    const all = leagueList(v.entry);
+    const row = (l) => `<a class="lg" href="#/league/${l.k}${l.id}"><span class="lg-n" dir="auto">${esc(clean(l.name))}</span><span class="lg-r">${l.entry_rank ? nf.format(l.entry_rank) : "—"} ${arrow(l.entry_rank, l.entry_last_rank)}</span></a>`;
+    const priv = all.filter((l) => l.k === "c" && l.league_type !== "s");
+    const h2h = all.filter((l) => l.k === "h");
+    const sys = all.filter((l) => l.k === "c" && l.league_type === "s");
+    return `<section class="card"><h2>🏆 دورياتك</h2><p class="note">دوس على أي دوري تشوف الترتيب وتفتح فريق أي حد فيه.</p>
+      <h4 class="lg-h">دوريات كلاسيك</h4>${priv.map(row).join("") || `<p class="empty">مفيش دوريات خاصة.</p>`}
+      ${h2h.length ? `<h4 class="lg-h">دوريات وش لوش (H2H)</h4>${h2h.map(row).join("")}` : ""}
+      ${sys.length ? `<details class="lg-sys"><summary>دوريات عامة (${sys.length})</summary>${sys.map(row).join("")}</details>` : ""}
+    </section>`;
+  }
+
+  function top10kHtml(v) {
+    const T = S.t10;
+    if (!T) return "";
+    const same = T.gw === v.cur.id;
+    const upd = new Date(T.updated);
+    const caps = T.captains.map((c) => `<div class="bar-row"><span dir="ltr">${esc(c.name)}</span><div class="bar"><i style="width:${Math.min(100, c.pct)}%"></i></div><b>${c.pct}%</b></div>`).join("");
+    const tAvg = T.avg_points_after_hits != null ? T.avg_points_after_hits : T.avg_points;
+    const diff = v.net - tAvg;
+    return `<section class="card"><h2>🔝 توب 10 آلاف</h2>
+      <p class="note">عيّنة من توب 10 آلاف · ${nf.format(T.sample)} فريق · الجولة ${T.gw} · آخر تحديث ${fmtDate.format(upd)}${same ? "" : " (لسه متحدّثتش للجولة دي)"}</p>
+      ${same ? `<div class="cmp3"><div class="stat"><b>${v.net}</b><span>نقطك</span></div><div class="stat"><b>${tAvg}</b><span>متوسط توب 10k</span></div><div class="stat"><b class="${diff >= 0 ? "pos" : "neg"}" dir="ltr">${diff >= 0 ? "+" : ""}${diff.toFixed(1)}</b><span>الفرق</span></div></div>
+      <p class="note" style="margin-top:6px">متوسط التوب بيتحسب من النقط الرسمية وقت التحديث بعد خصم التبديلات؛ نقطك لايف بعد الخصم.</p>` : ""}
+      <h4 class="lg-h">الكابتن عند التوب</h4>${caps}
+      ${same ? `<p class="note" style="margin-top:6px">الرقم الصغير تحت كل لاعب في الملعب = نسبة امتلاكه عند التوب 10k.</p>` : ""}
+    </section>`;
   }
 
   function render() {
     const v = S.view, en = v.entry;
     const teamName = clean(en.name), manager = clean(`${en.player_first_name} ${en.player_last_name}`);
-    const rows = [1, 2, 3, 4].map((t) => `<div class="row">${v.starters.filter((s) => s.e.element_type === t).map(plBtn).join("")}</div>`).join("");
+    const byType = (t) => v.xi.filter((s) => s.e.element_type === t);
+    const rows = [4, 3, 2, 1].map((t) => `<div class="row">${byType(t).map(plBtn).join("")}</div>`).join("");
+    const formation = [2, 3, 4].map((t) => byType(t).length).join("-");
     const deadline = v.next ? `⏰ ديدلاين الجولة ${v.next.id}: ${fmtDate.format(new Date(v.next.deadline_time))} بتوقيت القاهرة` : "";
-    const hit = v.eh.event_transfers_cost ? ` • تبديلات <span dir="ltr">−${v.eh.event_transfers_cost}</span>` : "";
-    const rank = v.eh.overall_rank ? nf.format(v.eh.overall_rank) : "—";
+        const gwr = v.gwRank ? `<b>${nf.format(v.gwRank)}</b>` : `<b class="sm">بيتحدّث بعد الماتشات</b>`;
+    const ovr = v.overall ? `<b>${nf.format(v.overall)} ${arrow(v.overall, v.prevOverall)}</b>` : `<b class="sm">بيتحدّث بعد الماتشات</b>`;
+    const prov = !v.gwFinished && (v.gwRank || v.overall) ? `<p class="note c">الرانك من آخر تحديث رسمي لموقع الفانتازي — بيتحدّث بعد الماتشات.</p>` : "";
+    const hi = v.cur.highest_score, avg = v.cur.average_entry_score;
+    const vsAvg = avg ? v.net - avg : null;
+    const subsTxt = v.subs.length ? `<div class="subs-box"><b>🔁 تبديل تلقائي</b>${v.subs.map((x) => `<span><span class="sub out">↓</span> ${esc(x.out.web_name)} ← <span class="sub in">↑</span> ${esc(x.inn.web_name)}</span>`).join("")}</div>` : "";
+    const vcTxt = v.vcUsed ? `<div class="subs-box"><b>👑 الكابتن ملعبش</b><span>شارة الكابتن راحت للنايب ونقطه اتضاعفت.</span></div>` : "";
+    const back = !v.isOwn ? `<div class="back-row">${sessionStorage.getItem("mk_back") ? `<a class="btn-ghost" href="${esc(sessionStorage.getItem("mk_back"))}">→ رجوع للدوري</a>` : ""}<a class="btn-ghost" href="#/team" id="myTeam">فريقي أنا</a></div>` : "";
 
     const caps = v.capCands.map((c, i) => {
       const e = c.s.e;
@@ -261,32 +417,112 @@
     }).join("") || `<p class="empty">تشكيلتك تمام 👌 مفيش تبديل يفرق أوي في حدود فلوسك.</p>`;
 
     $("#dash").innerHTML = `
+      ${back}
       <section class="card">
         <div class="team-bar"><div><div class="team-name" dir="auto">${esc(teamName)}</div><div class="team-sub" dir="auto">${esc(manager)}</div></div>
-          <button class="btn-ghost" id="change">غيّر الفريق</button></div>
+          ${v.isOwn ? `<button class="btn-ghost" id="change">غيّر الفريق</button>` : ""}</div>
         <div class="screen"><div class="lbl">${v.anyLive ? '<span class="live-dot"></span>لايف • ' : ""}نقط الجولة ${v.cur.id}</div>
-          <div class="big">${v.gross}</div><div class="lbl">${v.chip ? `شيب: ${esc(v.chip)} • ` : ""}نقط الدكة ${v.benchPts}${hit}</div></div>
+          <div class="big">${v.net}</div>${v.eh.event_transfers_cost ? `<div class="lbl gross-note"><span dir="ltr">${v.gross}</span> قبل خصم <span dir="ltr">−${v.eh.event_transfers_cost}</span></div>` : ""}<div class="lbl">${v.chip ? `شيب: ${esc(v.chip)} • ` : ""}نقط الدكة ${v.benchPts}</div></div>
         <div class="stats">
           <div class="stat"><b>${nf.format(v.liveTotal)}</b><span>الإجمالي</span></div>
-          <div class="stat"><b>${rank}</b><span>الترتيب العالمي</span></div>
-          <div class="stat"><b>£${v.bank.toFixed(1)}m</b><span>البنك</span></div>
+          <div class="stat">${gwr}<span>رانك الجولة</span></div>
+          <div class="stat">${ovr}<span>الرانك الكلي</span></div>
         </div>
+        ${prov}
+        <div class="stats">
+          <div class="stat"><b>${hi || "—"}</b><span>أعلى نقط الجولة</span></div>
+          <div class="stat"><b>${avg || "—"}</b><span>المتوسط</span></div>
+          <div class="stat"><b class="${vsAvg === null ? "" : vsAvg >= 0 ? "pos" : "neg"}" dir="ltr">${vsAvg === null ? "—" : (vsAvg >= 0 ? "+" : "") + vsAvg}</b><span>إنت ضد المتوسط</span></div>
+        </div>
+        <div class="stats two"><div class="stat"><b>£${v.bank.toFixed(1)}m</b><span>البنك</span></div><div class="stat"><b dir="ltr">${formation}</b><span>الخطة</span></div></div>
         ${deadline ? `<div class="deadline">${esc(deadline)}</div>` : ""}
-        <div class="refresh-row"><span>آخر تحديث ${v.updated.toLocaleTimeString("ar-EG-u-nu-latn", { timeZone: "Africa/Cairo", hour: "numeric", minute: "2-digit" })}</span><button class="btn-ghost" id="refresh">حدّث دلوقتي</button></div>
+        <div class="refresh-row"><span>${v.anyLive ? '<span class="live-dot"></span>لايف · ' : ""}آخر تحديث ${timeTxt(v.updated)}</span><button class="btn-ghost" id="refresh">حدّث دلوقتي</button></div>
       </section>
       <section class="card">
-        <h2>تشكيلتك</h2><p class="note">دوس على أي لاعب تشوف تفاصيله. النقط لايف من الماتشات، والتبديل التلقائي من الدكة مش محسوب لحد ما الجولة تخلص.</p>
+        <h2>تشكيلتك <small class="fm">${formation}</small></h2><p class="note">دوس على أي لاعب تشوف تفاصيله. النقط لايف من الماتشات، والبونص المؤقت (b) محسوب من الـBPS لحد ما يتأكد رسمياً.</p>
+        ${subsTxt}${vcTxt}
         <div class="pitch">${rows}</div>
         <div class="bench"><div class="bench-title">${sofa}<span>الدكة — الكنبة</span></div><div class="row">${v.bench.map(plBtn).join("")}</div></div>
-        <div class="legend">C كابتن • V نايب الكابتن • ! لاعب عليه خبر</div>
+        <div class="legend">C كابتن • V نايب الكابتن • ! لاعب عليه خبر • ↑↓ تبديل تلقائي</div>
       </section>
-      ${v.next ? `<section class="card"><h2>👑 كابتن الجولة ${v.next.id}؟</h2><p class="note">ترشيحات من توقعات مدرب الكنبة — <b>توقعات تقريبية</b> محسوبة من الفورمة والدقايق وصعوبة الماتش وخطورة اللاعب الهجومية، مش أرقام رسمية.</p><div class="cap-list">${caps}</div></section>
+      ${leaguesHtml(v)}
+      ${top10kHtml(v)}
+      ${v.next && v.isOwn ? `<section class="card"><h2>👑 كابتن الجولة ${v.next.id}؟</h2><p class="note">ترشيحات من توقعات مدرب الكنبة — <b>توقعات تقريبية</b> محسوبة من الفورمة والدقايق وصعوبة الماتش وخطورة اللاعب الهجومية، مش أرقام رسمية.</p><div class="cap-list">${caps}</div></section>
       <section class="card"><h2>🔄 تبديلات مقترحة</h2><p class="note"><b>توقعات تقريبية</b> للـ${S.model.gws.length} جولات الجاية، في حدود البنك + سعر اللاعب الحالي (سعر البيع الحقيقي ممكن يكون أقل شوية).</p>${trs}</section>` : ""}
     `;
     $("#dash").hidden = false;
-    $("#change").onclick = () => { $("#entry").classList.remove("compact"); $("#entry").scrollIntoView({ behavior: "smooth" }); $("#teamId").focus(); };
+    const ch = $("#change");
+    if (ch) ch.onclick = () => { $("#entry").classList.remove("compact"); $("#entry").scrollIntoView({ behavior: "smooth" }); $("#teamId").focus(); };
     $("#refresh").onclick = () => loadTeam(S.teamId);
     $("#dash").querySelectorAll("[data-id]").forEach((b) => (b.onclick = () => openSheet(+b.dataset.id)));
+    $("#entry").hidden = !v.isOwn;
+  }
+
+  /* ---------------- league standings ---------------- */
+  async function loadLeague(key, page, { quiet } = {}) {
+    const box = $("#leagueBox");
+    const k = key[0], id = key.slice(1);
+    if (!quiet) box.innerHTML = `<div class="loading"><div class="ball"></div><span>بنجيب الترتيب…</span></div>`;
+    try {
+      await loadBase();
+      const cur = curGw();
+      const d = await api(`${k === "h" ? "leagues-h2h" : "leagues-classic"}/${id}/standings/?page_standings=${page}`);
+      const res = d.standings?.results || [];
+      let liveRows = null;
+      if (k === "c" && cur && !cur.data_checked && res.length <= 50) {
+        const live = await getLive(cur.id);
+        liveRows = {};
+        let stopped = false;
+        const queue = res.slice();
+        const worker = async () => {
+          while (queue.length && !stopped) {
+            const r = queue.shift();
+            try {
+              const pk = S.pk[r.entry] && Date.now() - S.pk[r.entry].at < 120000 ? S.pk[r.entry].d : await api(`entry/${r.entry}/event/${cur.id}/picks/`);
+              S.pk[r.entry] = { d: pk, at: Date.now() };
+              const sc = liveScore(pk, live, cur.id);
+              liveRows[r.entry] = { gw: sc.net, total: sc.liveTotal };
+            } catch (e) { if (e.code === "rate") stopped = true; }
+          }
+        };
+        await Promise.all([worker(), worker(), worker()]);
+        if (stopped) S.pausedUntil = Date.now() + 120000;
+      }
+      S.leagueView = { key, page, d, liveRows, updated: new Date() };
+      S.lastRefresh = Date.now();
+      renderLeague();
+    } catch (e) {
+      if (quiet) return;
+      box.innerHTML = `<section class="card"><p class="err">${esc(e.code === "notfound" ? "الدوري ده مش موجود أو خاص." : apiMsg(e))}</p><a class="btn-ghost" href="#/team">رجوع</a></section>`;
+    }
+  }
+  function renderLeague() {
+    const L = S.leagueView, d = L.d, k = L.key[0];
+    const res = d.standings?.results || [];
+    const mine = JSON.parse(localStorage.getItem("mk_leagues") || "[]");
+    const myId = localStorage.getItem(LS_KEY);
+    const opts = mine.map((l) => `<option value="${l.k}${l.id}" ${l.k + l.id === L.key ? "selected" : ""}>${esc(clean(l.name))}</option>`).join("");
+    const live = L.liveRows && Object.keys(L.liveRows).length;
+    const rows = res.map((r) => {
+      const lr = L.liveRows && L.liveRows[r.entry];
+      const gw = k === "h" ? r.points_for : lr ? lr.gw : r.event_total;
+      const tot = k === "h" ? r.total : lr ? lr.total : r.total;
+      return `<a class="st-row ${String(r.entry) === myId ? "me" : ""}" href="#/team/${r.entry}"><span class="st-rk">${nf.format(r.rank)} ${arrow(r.rank, r.last_rank)}</span><span class="st-tm"><b dir="auto">${esc(clean(r.entry_name))}</b><small dir="auto">${esc(clean(r.player_name))}</small></span><span class="st-gw">${gw ?? "—"}</span><span class="st-tot">${nf.format(tot ?? 0)}</span></a>`;
+    }).join("") || `<p class="empty">الدوري لسه فاضي.</p>`;
+    const note = k === "h" ? "دوري وش لوش: العمود الأول نقط الفانتازي، والإجمالي نقط الدوري." : live ? `<span class="live-dot"></span>نقط الجولة والإجمالي لايف (محسوبين بالتبديل التلقائي والبونص المؤقت) — الترتيب الرسمي بيتحدّث بعد الماتشات.` : "الأرقام الرسمية من موقع الفانتازي — بتتحدّث بعد الماتشات.";
+    $("#leagueBox").innerHTML = `
+      <div class="back-row"><a class="btn-ghost" href="#/team">→ فريقي</a></div>
+      <section class="card">
+        ${opts ? `<select id="lgSel" class="lg-sel" aria-label="اختار الدوري">${opts}</select>` : ""}
+        <h2 dir="auto">${esc(clean(d.league?.name || ""))}</h2>
+        <p class="note">${note}</p>
+        <div class="st-head"><span>الترتيب</span><span>الفريق</span><span>الجولة</span><span>الإجمالي</span></div>
+        ${rows}
+        <div class="pager">${L.page > 1 ? `<a class="btn-ghost" href="#/league/${L.key}/${L.page - 1}">اللي قبله</a>` : "<span></span>"}<span class="note">صفحة ${L.page}</span>${d.standings?.has_next ? `<a class="btn-ghost" href="#/league/${L.key}/${L.page + 1}">اللي بعده</a>` : "<span></span>"}</div>
+        <div class="refresh-row"><span>${gwLiveNow() ? '<span class="live-dot"></span>لايف · ' : ""}آخر تحديث ${timeTxt(L.updated)}</span></div>
+      </section>`;
+    const sel = $("#lgSel"); if (sel) sel.onchange = () => (location.hash = "#/league/" + sel.value);
+    $("#leagueBox").querySelectorAll(".st-row").forEach((a) => (a.onclick = () => sessionStorage.setItem("mk_back", location.hash)));
   }
 
   /* ---------------- player sheet ---------------- */
@@ -305,7 +541,7 @@
       }));
       const state = sq.noGame ? "مفيش ماتش الجولة دي" : !sq.started ? "الماتش لسه مبدأش" : sq.finished ? "الماتش خلص" : "الماتش شغال دلوقتي";
       gw = `<h4>الجولة دي • ${v.cur.id}</h4><div class="gw-pts"><span class="n">${sq.pts}</span><span>نقطة • لعب ${sq.mins} دقيقة • ${state}</span></div>
-        ${sq.pick.multiplier > 1 ? `<div class="chip" style="display:inline-block;margin-top:6px">كابتن ×${sq.pick.multiplier} = ${sq.pts * sq.pick.multiplier}</div>` : ""}
+        ${(() => { const x = [...v.xi, ...v.bench].find((y) => y.e.id === id); const m = x ? x.mult : 0; return (m > 1 ? `<div class="chip" style="display:inline-block;margin-top:6px">كابتن ×${m} = ${sq.pts * m}</div>` : "") + (x && x.subIn ? `<div class="chip" style="display:inline-block;margin-top:6px">↑ دخل تبديل تلقائي</div>` : "") + (x && x.subOut ? `<div class="chip" style="display:inline-block;margin-top:6px">↓ طلع تبديل تلقائي</div>` : "") + (sq.provBonus ? `<div class="chip" style="display:inline-block;margin-top:6px">بونص مؤقت +${sq.provBonus}</div>` : ""); })()}
         <div class="chips">${chips.join("") || ""}</div>`;
     } else {
       gw = `<h4>الجولة دي • ${v.cur.id}</h4><div class="gw-pts"><span class="n">${e.event_points}</span><span>نقطة</span></div>`;
@@ -317,7 +553,7 @@
     const cells = [
       [e.total_points, "نقط الموسم"], [e.form, "الفورمة"], [e.points_per_game, "معدل نقط / ماتش"],
       [e.goals_scored, "أهداف"], [e.assists, "أسيست"], [e.clean_sheets, "كلين شيت"],
-      [e.bonus, "بونص"], [nf.format(e.minutes), "دقايق الموسم"], [e.selected_by_percent + "%", "ملكية اللاعب"],
+      [e.bonus, "بونص"], [nf.format(e.minutes), "دقايق الموسم"], [e.selected_by_percent + "%", "ملكية اللاعب"], ...(t10() && t10().ownership[e.id] !== undefined ? [[t10().ownership[e.id] + "%", "ملكيته في توب 10k"]] : []),
       [e.expected_goals, "xG أهداف متوقعة"], [e.expected_assists, "xA أسيست متوقع"], [e.ict_index, "مؤشر ICT"],
     ];
     if (e.element_type === 1) cells.splice(3, 2, [e.saves, "تصديات"], [e.goals_conceded, "أهداف عليه"]);
@@ -512,34 +748,267 @@
   let searchT = null;
   $("#cmpSearch").addEventListener("input", () => { clearTimeout(searchT); searchT = setTimeout(async () => { if (await ensureBase()) renderResults(); }, 120); });
 
-  /* ---------------- router ---------------- */
+
+  /* ---------------- accounts (Supabase Auth) ---------------- */
+  const AUTH_ENABLED = false; // accounts paused (March, 4 Dec): flip to true to bring back sign-up/sign-in + the compare gate
+  const SUPABASE_URL = "https://ucxtktsjsgilsvyjtbwd.supabase.co";
+  const SUPABASE_KEY = "sb_publishable_dRl6KIAVP6ItwNJrevvqjQ_jM7_msZD"; // public client key (safe in the browser)
+  const GOOGLE_ENABLED = false; // flip to true once the Google provider is configured in Supabase
+  const GATED = AUTH_ENABLED ? ["compare"] : []; // team search by ID stays open to everyone; add "rate" back when «قيّم تشكيلتي» ships
+  const NEXT_KEY = "mk_next";
+  const BOOT_HASH = location.hash, BOOT_SEARCH = location.search; // captured before Supabase cleans the URL
+  let sb = null;
+  try {
+    if (AUTH_ENABLED && window.supabase && window.supabase.createClient) {
+      sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
+        auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: "implicit" },
+      });
+    }
+  } catch (_) { sb = null; }
+  const AUTH = { session: null, msg: null, recovery: false };
+  const isAuthHash = () => /access_token=|error_description=|error_code=/.test(location.hash);
+
+  async function initAuth() {
+    if (!sb) return;
+    const hadHash = /access_token=|error_description=|error_code=/.test(BOOT_HASH);
+    const hashParams = new URLSearchParams(BOOT_HASH.replace(/^#\/?/, ""));
+    const isRecovery = hashParams.get("type") === "recovery" || new URLSearchParams(BOOT_SEARCH).get("reset") === "1";
+    const hashErr = hashParams.get("error_code") || hashParams.get("error");
+    try {
+      const { data } = await sb.auth.getSession();
+      AUTH.session = data.session || null;
+    } catch (_) { AUTH.session = null; }
+    sb.auth.onAuthStateChange((event, session) => {
+      AUTH.session = session || null;
+      setTimeout(() => {
+        renderAcct();
+        if (event === "PASSWORD_RECOVERY") { AUTH.recovery = true; location.hash = "#/login/reset"; return; }
+        if ((event === "SIGNED_IN" || event === "SIGNED_OUT") && (GATED.includes(S.page) || S.page === "login")) route();
+      }, 0);
+    });
+    if (hadHash || isRecovery) {
+      let target = sessionStorage.getItem(NEXT_KEY) || "#/team";
+      if (hashErr) {
+        AUTH.msg = hashErr === "otp_expired" ? "اللينك ده انتهى أو اتستخدم قبل كده 😅 سجّل دخول أو اطلب لينك جديد." : "اللينك ده مش شغال 🤔 جرّب تسجّل دخول تاني.";
+        target = "#/login";
+      } else if (isRecovery && AUTH.session) {
+        AUTH.recovery = true; target = "#/login/reset";
+      } else if (AUTH.session) {
+        AUTH.msg = "تم تأكيد حسابك ✅ أهلاً بيك في استوديو الكنبة!";
+        sessionStorage.removeItem(NEXT_KEY);
+      }
+      history.replaceState(null, "", location.pathname + target);
+    }
+    renderAcct();
+  }
+
+  function renderAcct() {
+    const bar = $("#acctBar"); if (!bar) return;
+    if (!AUTH_ENABLED) { bar.innerHTML = ""; bar.hidden = true; return; }
+    const s = AUTH.session;
+    if (s && s.user) {
+      const em = s.user.email || "حسابي";
+      bar.innerHTML = `<a href="#/login" class="acct on" title="${esc(em)}"><span class="av">👤</span><span class="em" dir="ltr">${esc(em.split("@")[0])}</span></a>`;
+    } else {
+      bar.innerHTML = `<a href="#/login" class="acct">دخول / حساب جديد</a>`;
+    }
+  }
+
+  function goNext() {
+    const n = sessionStorage.getItem(NEXT_KEY) || "#/team";
+    sessionStorage.removeItem(NEXT_KEY);
+    if (location.hash === n) route(); else location.hash = n;
+  }
+
+  function renderGate(page) {
+    const what = page === "compare" ? "المقارنة بين اللاعيبة" : "تقييم التشكيلة";
+    const box = $("#gate-" + page);
+    box.innerHTML = `<section class="card gate-card"><div class="lock">🔒</div><h2>${what} محتاجة حساب</h2>
+      <p>اعمل حساب مجاني في ثانية وافتح كل مزايا استوديو الكنبة. البحث عن فريقك برقمه هيفضل مفتوح للكل من غير تسجيل.</p>
+      ${sb ? `<div class="gate-btns"><button class="btn-neon" data-go="signup">اعمل حساب مجاني</button><button class="btn-ghost" data-go="login">عندي حساب — دخول</button></div>`
+        : `<p class="err">خدمة الحسابات مش شغالة دلوقتي 😅 جرّب تاني بعد شوية.</p>`}</section>`;
+    box.querySelectorAll("[data-go]").forEach((b) => (b.onclick = () => {
+      sessionStorage.setItem(NEXT_KEY, location.hash || "#/" + page);
+      location.hash = b.dataset.go === "signup" ? "#/login/signup" : "#/login";
+    }));
+  }
+
+  function authErr(err) {
+    const code = (err && (err.code || "")) + "", msg = ((err && err.message) || "").toLowerCase();
+    if (code === "invalid_credentials" || msg.includes("invalid login")) return "الإيميل أو الباسورد غلط 🤔";
+    if (code === "email_not_confirmed" || msg.includes("not confirmed")) return "لسه ما أكدتش إيميلك — افتح الإيميل اللي بعتناهولك ودوس على اللينك.";
+    if (code === "user_already_exists" || msg.includes("already registered")) return "الإيميل ده عنده حساب بالفعل — سجّل دخول بيه.";
+    if (code === "weak_password" || msg.includes("password should")) return "الباسورد ضعيف — خليه 8 حروف على الأقل ومخلوط أرقام وحروف.";
+    if (code === "over_email_send_rate_limit" || code === "email_address_not_authorized" || msg.includes("email rate limit") || msg.includes("not authorized"))
+      return "مش قادرين نبعت الإيميل دلوقتي 😅 جرّب تاني بعد شوية.";
+    if (code === "over_request_rate_limit" || (err && err.status === 429)) return "محاولات كتير ورا بعض — استنى دقيقة وجرّب تاني.";
+    if (code === "same_password") return "ده نفس الباسورد القديم — اختار واحد جديد.";
+    if (code === "email_address_invalid" || msg.includes("invalid format") || msg.includes("email address")) return "الإيميل ده شكله مش صح.";
+    return "حصلت مشكلة 😅 جرّب تاني بعد شوية.";
+  }
+  const validEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e);
+
+  function renderLogin(mode) {
+    const box = $("#authBox");
+    if (!sb) { box.innerHTML = `<h2>🔐 حسابك</h2><p class="err">خدمة الحسابات مش شغالة دلوقتي 😅 جرّب تاني بعد شوية.</p>`; return; }
+    const flash = AUTH.msg ? `<p class="ok-msg">${esc(AUTH.msg)}</p>` : ""; AUTH.msg = null;
+
+    if (mode === "reset" && AUTH.session) {
+      box.innerHTML = `<h2>🔑 باسورد جديد</h2>${flash}<p class="note">اكتب الباسورد الجديد لحسابك.</p>
+        <label class="lbl-s" for="aPw">الباسورد الجديد</label><input id="aPw" type="password" autocomplete="new-password" dir="ltr">
+        <label class="lbl-s" for="aPw2">اكتبه تاني</label><input id="aPw2" type="password" autocomplete="new-password" dir="ltr">
+        <p id="aErr" class="err" hidden></p><button id="aGo" class="btn-neon wide">احفظ الباسورد</button>`;
+      $("#aGo").onclick = async () => {
+        const pw = $("#aPw").value, pw2 = $("#aPw2").value, er = $("#aErr");
+        if (pw.length < 8) { er.textContent = "الباسورد لازم يبقى 8 حروف على الأقل."; er.hidden = false; return; }
+        if (pw !== pw2) { er.textContent = "الباسوردين مش زي بعض."; er.hidden = false; return; }
+        busy($("#aGo"), true);
+        const { error } = await sb.auth.updateUser({ password: pw });
+        busy($("#aGo"), false);
+        if (error) { er.textContent = authErr(error); er.hidden = false; return; }
+        AUTH.recovery = false; AUTH.msg = "اتغيّر الباسورد ✅"; location.hash = "#/login";
+      };
+      return;
+    }
+
+    if (AUTH.session && AUTH.session.user) {
+      const em = AUTH.session.user.email || "";
+      box.innerHTML = `<h2>👤 حسابك</h2>${flash}<p>إنت داخل بـ <b dir="ltr">${esc(em)}</b></p>
+        <div class="gate-btns"><a class="btn-neon" href="#/compare">⚖️ قارن</a><a class="btn-neon" href="#/rate">🤖 قيّم تشكيلتي</a></div>
+        <button id="aOut" class="btn-ghost wide">تسجيل خروج</button>
+        <p class="fine"><a href="#/privacy">سياسة الخصوصية</a> • عاوز تمسح حسابك؟ ابعتلنا على إنستجرام @modareb.elkanba</p>`;
+      $("#aOut").onclick = async () => { busy($("#aOut"), true); await sb.auth.signOut(); AUTH.session = null; renderAcct(); location.hash = "#/team"; };
+      return;
+    }
+
+    const m = ["signup", "forgot"].includes(mode) ? mode : "login";
+    const tabs = m === "forgot" ? "" : `<div class="auth-tabs"><a href="#/login" class="${m === "login" ? "on" : ""}">دخول</a><a href="#/login/signup" class="${m === "signup" ? "on" : ""}">حساب جديد</a></div>`;
+    const google = GOOGLE_ENABLED && m !== "forgot" ? `<button id="aGoogle" class="btn-google wide"><b>G</b> ${m === "signup" ? "سجّل" : "ادخل"} بجوجل</button><div class="or"><span>أو بالإيميل</span></div>` : "";
+    const title = m === "signup" ? "اعمل حساب مجاني" : m === "forgot" ? "نسيت الباسورد؟" : "سجّل دخول";
+    let fields = `<label class="lbl-s" for="aEm">الإيميل</label><input id="aEm" type="email" inputmode="email" autocomplete="email" dir="ltr" placeholder="name@example.com">`;
+    if (m !== "forgot") fields += `<label class="lbl-s" for="aPw">الباسورد</label><input id="aPw" type="password" autocomplete="${m === "signup" ? "new-password" : "current-password"}" dir="ltr">`;
+    if (m === "signup") fields += `<label class="lbl-s" for="aPw2">اكتب الباسورد تاني</label><input id="aPw2" type="password" autocomplete="new-password" dir="ltr">
+      <label class="chk"><input id="aAgree" type="checkbox"> <span>قريت <a href="#/privacy">سياسة الخصوصية</a> وموافق عليها</span></label>`;
+    const btn = m === "signup" ? "اعمل الحساب" : m === "forgot" ? "ابعتلي لينك تغيير الباسورد" : "ادخل";
+    const links = m === "login" ? `<p class="auth-links"><a href="#/login/forgot">نسيت الباسورد؟</a></p>`
+      : m === "forgot" ? `<p class="auth-links"><a href="#/login">رجوع لتسجيل الدخول</a></p>`
+      : `<p class="fine">بنحفظ إيميلك بس عشان تدخل بيه. <a href="#/privacy">اعرف أكتر</a></p>`;
+    box.innerHTML = `${tabs}<h2>🔐 ${title}</h2>${flash}
+      <p class="note">${m === "forgot" ? "اكتب إيميلك وهنبعتلك لينك تغيّر بيه الباسورد." : "الحساب بيفتحلك «قارن» و«قيّم تشكيلتي» وكل الجديد. البحث عن الفريق برقمه مفتوح للكل."}</p>
+      ${google}${fields}<p id="aErr" class="err" hidden></p><p id="aOk" class="ok-msg" hidden></p>
+      <button id="aGo" class="btn-neon wide">${btn}</button>${links}`;
+
+    if ($("#aGoogle")) $("#aGoogle").onclick = async () => {
+      const { error } = await sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo: location.origin + "/" } });
+      if (error) { $("#aErr").textContent = authErr(error); $("#aErr").hidden = false; }
+    };
+    const submitAuth = async () => {
+      const er = $("#aErr"), ok = $("#aOk"); er.hidden = true; ok.hidden = true;
+      const email = ($("#aEm").value || "").trim().toLowerCase();
+      const fail = (t) => { er.textContent = t; er.hidden = false; };
+      if (!validEmail(email)) return fail("اكتب إيميل صح.");
+      const pw = $("#aPw") ? $("#aPw").value : "";
+      if (m !== "forgot" && !pw) return fail("اكتب الباسورد.");
+      if (m === "signup") {
+        if (pw.length < 8) return fail("الباسورد لازم يبقى 8 حروف على الأقل.");
+        if (pw !== $("#aPw2").value) return fail("الباسوردين مش زي بعض.");
+        if (!$("#aAgree").checked) return fail("لازم توافق على سياسة الخصوصية الأول.");
+      }
+      busy($("#aGo"), true);
+      try {
+        if (m === "login") {
+          const { error } = await sb.auth.signInWithPassword({ email, password: pw });
+          if (error) return fail(authErr(error));
+          AUTH.session = (await sb.auth.getSession()).data.session; renderAcct(); goNext();
+        } else if (m === "signup") {
+          const { data, error } = await sb.auth.signUp({ email, password: pw, options: { emailRedirectTo: location.origin + "/" } });
+          if (error) return fail(authErr(error));
+          if (data.session) { AUTH.session = data.session; renderAcct(); goNext(); return; }
+          if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) return fail("الإيميل ده عنده حساب بالفعل — سجّل دخول بيه.");
+          ok.innerHTML = `بعتنالك إيميل تأكيد على <b dir="ltr">${esc(email)}</b> 📩 افتحه ودوس على اللينك، وهترجع هنا وإنت داخل. (بص في الـSpam لو مش لاقيه)`;
+          ok.hidden = false; $("#aGo").hidden = true;
+        } else {
+          const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + "/?reset=1" });
+          if (error) return fail(authErr(error));
+          ok.textContent = "لو الإيميل ده عنده حساب، هيوصلك لينك تغيير الباسورد خلال دقايق 📩"; ok.hidden = false; $("#aGo").hidden = true;
+        }
+      } catch (e) { fail(authErr(e)); }
+      finally { busy($("#aGo"), false); }
+    };
+    $("#aGo").onclick = submitAuth;
+    box.querySelectorAll("input").forEach((i) => i.addEventListener("keydown", (ev) => { if (ev.key === "Enter") submitAuth(); }));
+  }
+  function busy(btn, on) { if (!btn) return; btn.disabled = on; btn.classList.toggle("busy", on); }
+
+  const PAGES = ["team", "compare", "rate", "login", "privacy", "league"];
   function route() {
     const h = location.hash || "#/team";
-    const m = h.match(/^#\/(team|compare|rate)(?:\/([\d,]+))?/);
-    const page = m ? m[1] : "team";
+    const m = h.match(/^#\/(team|compare|rate|login|privacy|league)(?:\/([\w,]+))?(?:\/(\d+))?/);
+    let page = m ? m[1] : "team";
+    if (page === "login" && !AUTH_ENABLED) { history.replaceState(null, "", "#/team"); page = "team"; }
     S.page = page;
-    ["team", "compare", "rate"].forEach((p) => { $("#page-" + p).hidden = p !== page; });
-    document.querySelectorAll(".tabbar a").forEach((a) => a.classList.toggle("on", a.dataset.page === page));
+    PAGES.forEach((p) => { $("#page-" + p).hidden = p !== (page === "league" ? "league" : page); });
+    document.querySelectorAll(".tabbar a").forEach((a) => a.classList.toggle("on", a.dataset.page === (page === "league" ? "team" : page)));
     if (!$("#sheet").hidden) closeSheet();
     window.scrollTo(0, 0);
+    if (GATED.includes(page)) {
+      const locked = !AUTH.session;
+      $("#gate-" + page).hidden = !locked;
+      $("#" + page + "Inner").hidden = locked;
+      if (locked) { renderGate(page); return; }
+    }
+    if (page === "team") {
+      const other = m && m[2] && /^\d+$/.test(m[2]) ? m[2] : null;
+      const saved = localStorage.getItem(LS_KEY);
+      if (!other) sessionStorage.removeItem("mk_back");
+      const want = other || saved;
+      if (want && want !== S.teamId) loadTeam(want, { own: !other || other === saved });
+      else if (S.view) { S.view.isOwn = !other || other === saved; render(); }
+      if (!want) { $("#entry").hidden = false; $("#dash").hidden = true; }
+    }
+    if (page === "league" && m && m[2] && /^[ch]\d+$/.test(m[2])) loadLeague(m[2], +(m[3] || 1));
     if (page === "compare") showCompare(m && m[2]);
+    if (page === "login") renderLogin(m && m[2]);
   }
-  window.addEventListener("hashchange", route);
+  window.addEventListener("hashchange", () => { if (!isAuthHash()) route(); });
 
   /* ---------------- boot ---------------- */
   function submit() {
     const id = ($("#teamId").value || "").replace(/\D/g, "");
     if (!id) { $("#entryErr").textContent = "اكتب رقم فريقك الأول."; $("#entryErr").hidden = false; return; }
-    loadTeam(id);
+    if (location.hash !== "#/team") history.replaceState(null, "", "#/team");
+    S.teamId = null;
+    loadTeam(id, { own: true });
   }
   $("#go").onclick = submit;
   $("#teamId").addEventListener("keydown", (ev) => { if (ev.key === "Enter") submit(); });
 
   const qs = new URLSearchParams(location.search).get("team");
-  const saved = (qs && qs.replace(/\D/g, "")) || localStorage.getItem(LS_KEY);
-  if (saved) { $("#teamId").value = saved; loadTeam(saved); }
-  route();
+  if (qs && qs.replace(/\D/g, "")) localStorage.setItem(LS_KEY, qs.replace(/\D/g, ""));
+  const saved = localStorage.getItem(LS_KEY);
+  if (saved) $("#teamId").value = saved;
+  fetch("data/top10k.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).then((d) => { if (d && d.gw) { S.t10 = d; if (S.view && S.page === "team") render(); } }).catch(() => {});
+  renderAcct();
+  if (AUTH_ENABLED) {
+    // load supabase-js only when accounts are on
+    const sc = document.createElement("script");
+    sc.src = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js";
+    sc.onload = () => { try { sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: "implicit" } }); } catch (_) { sb = null; } initAuth().finally(route); };
+    sc.onerror = () => route();
+    document.head.appendChild(sc);
+  } else route();
 
-  // gentle auto refresh every 2 minutes while visible (cached at the edge, so cheap)
-  S.timer = setInterval(() => { if (S.teamId && !document.hidden && $("#sheet").hidden && S.page === "team") loadTeam(S.teamId, { quiet: true }); }, 120000);
+  // live auto refresh: ~60s while a GW match is being played, every 10 min otherwise; paused while the tab is hidden
+  function refreshNow() {
+    if (Date.now() < S.pausedUntil) return;
+    S.lastRefresh = Date.now();
+    if (S.page === "team" && S.teamId && $("#sheet").hidden) loadTeam(S.teamId, { quiet: true, own: S.view && S.view.isOwn });
+    else if (S.page === "league" && S.leagueView) loadLeague(S.leagueView.key, S.leagueView.page, { quiet: true });
+  }
+  S.timer = setInterval(() => {
+    if (document.hidden) return;
+    const every = gwLiveNow() ? 60000 : 600000;
+    if (Date.now() - S.lastRefresh >= every) refreshNow();
+  }, 15000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - S.lastRefresh >= (gwLiveNow() ? 60000 : 600000)) refreshNow(); });
 })();

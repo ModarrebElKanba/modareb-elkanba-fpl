@@ -18,6 +18,7 @@
 <div class="bgfx" aria-hidden="true"></div>
 <div class="pitch-lines" aria-hidden="true"></div>
 <main class="wrap">
+  <div class="acct-bar" id="acctBar"></div>
   <header class="studio-head">
     <div class="neon-sign" aria-label="استوديو الكنبة"><span>استوديو الكنبة</span></div>
     <h1>مساعد الفانتازي</h1>
@@ -43,6 +44,8 @@
   </div>
 
   <div id="page-compare" class="page" hidden>
+    <div id="gate-compare" class="gate-slot" hidden></div>
+    <div id="compareInner">
     <section class="card">
       <h2>⚖️ قارن بين اللاعبين</h2>
       <p class="note">دوّر على أي لاعب في الدوري بالاسم (عربي أو إنجليزي) أو بالنادي، واختار لحد 3 لاعيبة.</p>
@@ -55,14 +58,47 @@
     </section>
     <div id="cmpLoading" class="loading" hidden><div class="ball"></div><span>بنجيب اللاعيبة…</span></div>
     <section id="cmpOut"></section>
+    </div>
   </div>
 
   <div id="page-rate" class="page" hidden>
-    <section class="card soon-card">
-      <div class="soon-badge">قريب</div>
-      <h2>🤖 قيّم تشكيلتي</h2>
-      <p>هنا هتدخل رقم فريقك، ومدرب الكنبة يقيّم تشكيلتك: درجة من 10، نقط القوة، نقط الضعف، ونصيحة للجولة الجاية.</p>
-      <p class="note">الميزة دي لسه بتتعمل… استنّاها قريب 🔥</p>
+    <div id="gate-rate" class="gate-slot" hidden></div>
+    <div id="rateInner">
+      <section class="card soon-card">
+        <span class="soon-badge">قريب 🔜</span>
+        <h2>🤖 قيّم تشكيلتي</h2>
+        <p class="note">مدرب الكنبة هيقيّم تشكيلتك: درجة من 10، نقط القوة والضعف، ونصيحة تبديل وكابتن. استنونا 😉</p>
+      </section>
+    </div>
+  </div>
+
+  <div id="page-league" class="page" hidden>
+    <section id="leagueBox"></section>
+  </div>
+
+  <div id="page-login" class="page" hidden>
+    <section class="card auth-card" id="authBox"></section>
+  </div>
+
+  <div id="page-privacy" class="page" hidden>
+    <section class="card privacy">
+      <h2>🔒 سياسة الخصوصية</h2>
+      <p>«مساعد الفانتازي» تطبيق مجاني ومش رسمي من صفحة <b>مدرب الكنبة</b>. الكلام هنا بسيط وواضح:</p>
+      <h4>إيه اللي بنحفظه؟</h4>
+      <ul>
+        <li><b>إيميلك بس</b> (والباسورد متشفّر) عشان تقدر تسجّل دخول. الحسابات محفوظة عند خدمة <b>Supabase</b>.</li>
+        <li>رقم فريقك في الفانتازي بيتحفظ <b>على موبايلك إنت بس</b> عشان ماتكتبوش كل مرة.</li>
+        <li>لما تطلب «قيّم تشكيلتي»، أرقام تشكيلتك (أسامي اللاعيبة وأرقامهم بس، من غير إيميلك) بتتبعت لخدمة الذكاء الاصطناعي <b>Gemini من جوجل</b> عشان تطلع التقييم.</li>
+      </ul>
+      <h4>إيه اللي مش بنعمله؟</h4>
+      <ul>
+        <li>مش بنبيع بياناتك ولا بنديها لحد.</li>
+        <li>مش بنبعتلك إعلانات ولا رسايل غير إيميلات الحساب (تأكيد الإيميل أو تغيير الباسورد).</li>
+      </ul>
+      <h4>عاوز تمسح حسابك؟</h4>
+      <p>ابعتلنا رسالة على إنستجرام <a href="https://www.instagram.com/modareb.elkanba" target="_blank" rel="noopener" dir="ltr">@modareb.elkanba</a> وهنمسح حسابك وإيميلك.</p>
+      <p class="note">أرقام اللاعيبة من موقع الفانتازي الرسمي. التطبيق مالوش علاقة رسمية بالدوري الإنجليزي.</p>
+      <a href="#/team" class="btn-ghost back-link">رجوع</a>
     </section>
   </div>
 
@@ -73,6 +109,7 @@
       <a href="https://www.tiktok.com/@modareb.elkanba" target="_blank" rel="noopener">TikTok</a>
       <a href="https://www.facebook.com/Modareb.elkanaba" target="_blank" rel="noopener">Facebook</a>
     </div>
+    <p class="fine"><a href="#/privacy">سياسة الخصوصية</a></p>
     <p class="fine">الأرقام من موقع الفانتازي الرسمي. الترشيحات توقعات تقريبية من مدرب الكنبة، مش ضمان. تطبيق غير رسمي ومالوش علاقة بالدوري الإنجليزي.</p>
   </footer>
 </main>
@@ -80,7 +117,7 @@
 <nav class="tabbar" aria-label="صفحات التطبيق">
   <a href="#/team" data-page="team"><span class="ic">⚽</span><span>فريقي</span></a>
   <a href="#/compare" data-page="compare"><span class="ic">⚖️</span><span>قارن</span></a>
-  <a href="#/rate" data-page="rate"><span class="ic">🤖</span><span>قيّم تشكيلتي</span><i class="dot-soon">قريب</i></a>
+  <a href="#/rate" data-page="rate"><span class="ic">🤖<i class="dot-soon">قريب</i></span><span>قيّم تشكيلتي</span></a>
 </nav>
 
 <div id="sheet" class="sheet-overlay" hidden>
