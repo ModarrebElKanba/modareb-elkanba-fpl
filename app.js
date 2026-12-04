@@ -32,6 +32,8 @@
   });
   const nf = new Intl.NumberFormat("en-US");
 
+  // refresh cadence: live match -> every 20s, otherwise every 60s; prices/ownership/news (bootstrap) every 3 min
+  const LIVE_EVERY = 20000, IDLE_EVERY = 60000, BS_TTL = 180000, T10_EVERY = 600000;
   let S = { bs: null, fx: null, teamId: null, model: null, view: null, timer: null, pausedUntil: 0, pk: {}, prevPts: {}, lastRefresh: 0, t10: null };
 
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -149,7 +151,7 @@
 
   /* ---------------- load ---------------- */
   async function loadBase() {
-    const fresh = S.bs && Date.now() - S.bsAt < 600000;
+    const fresh = S.bs && Date.now() - S.bsAt < BS_TTL;
     const [bs, fx] = await Promise.all([fresh ? S.bs : api("bootstrap-static/"), api("fixtures/")]);
     if (!fresh) S.bsAt = Date.now();
     S.bs = bs; S.fx = fx;
@@ -181,7 +183,7 @@
     return out;
   }
   async function getLive(gw) {
-    if (S.live && S.live.gw === gw && Date.now() - S.live.at < 45000) return S.live;
+    if (S.live && S.live.gw === gw && Date.now() - S.live.at < 12000) return S.live;
     const d = await api(`event/${gw}/live/`);
     const prov = provisionalBonus(gw), map = {};
     (d.elements || []).forEach((x) => { const pb = prov[x.id] || 0; map[x.id] = { lv: x, pts: x.stats.total_points + pb, mins: x.stats.minutes, provBonus: pb }; });
@@ -381,7 +383,39 @@
     if (!now || !prev || now === prev) return `<span class="mv same">●</span>`;
     return now < prev ? `<span class="mv up">▲</span>` : `<span class="mv down">▼</span>`;
   }
-  const timeTxt = (d) => d.toLocaleTimeString(EN ? "en-US" : "ar-EG-u-nu-latn", { timeZone: "Africa/Cairo", hour: "numeric", minute: "2-digit" });
+  const timeTxt = (d) => d.toLocaleTimeString(EN ? "en-US" : "ar-EG-u-nu-latn", { timeZone: "Africa/Cairo", hour: "numeric", minute: "2-digit", second: "2-digit" });
+
+  // live top-10k: rebuild every sampled team's GW score from its stored picks + the live points we already fetched
+  const CHIPN = { 1: "bboost", 2: "3xc", 3: "freehit", 4: "wildcard", 5: "manager" };
+  function t10Live(gw) {
+    const T = S.t10, live = S.live;
+    if (!T || !Array.isArray(T.entries) || !T.entries.length || T.gw !== gw || !live || live.gw !== gw) return null;
+    if (S.t10L && S.t10L.at === live.at && S.t10L.T === T) return S.t10L;
+    const base = {};
+    const b = (id) => {
+      if (base[id] !== undefined) return base[id];
+      const e = el(id); if (!e) return (base[id] = null);
+      const L = live.map[id], fxs = fixtureFor(e.team, gw);
+      const finished = fxs.length > 0 && fxs.every(fxDone);
+      return (base[id] = { e, lv: L ? L.lv : null, pts: L ? L.pts : 0, provBonus: L ? L.provBonus : 0, mins: L ? L.mins : 0, started: fxs.some((f) => f.started), finished, noGame: fxs.length === 0, done: fxs.length === 0 || finished });
+    };
+    let sum = 0, sumG = 0, n = 0;
+    for (const [ids, ci, vi, cc, hit] of T.entries) {
+      const chip = CHIPN[cc] || null;
+      let ok = true;
+      const squad = ids.map((id, i) => {
+        const o = b(id); if (!o) { ok = false; return null; }
+        return { ...o, pick: { element: id, position: i + 1, multiplier: i < 11 ? (i === ci ? (chip === "3xc" ? 3 : 2) : 1) : 0, is_captain: i === ci, is_vice_captain: i === vi } };
+      });
+      if (!ok) continue;
+      const sc = applyAutoSubs(squad, chip, null);
+      const g = sc.xi.reduce((a, s) => a + s.pts * s.mult, 0) + (chip === "bboost" ? sc.bench.reduce((a, s) => a + s.pts, 0) : 0);
+      sumG += g; sum += g - (hit || 0); n++;
+    }
+    if (!n) return null;
+    S.t10L = { at: live.at, T, n, avg: Math.round((sum / n) * 10) / 10, avgGross: Math.round((sumG / n) * 10) / 10 };
+    return S.t10L;
+  }
 
   function leaguesHtml(v) {
     const all = leagueList(v.entry);
@@ -402,12 +436,13 @@
     const same = T.gw === v.cur.id;
     const upd = new Date(T.updated);
     const caps = T.captains.map((c) => `<div class="bar-row"><span dir="ltr">${esc(c.name)}</span><div class="bar"><i style="width:${Math.min(100, c.pct)}%"></i></div><b>${c.pct}%</b></div>`).join("");
-    const tAvg = T.avg_points_after_hits != null ? T.avg_points_after_hits : T.avg_points;
+    const TL = same ? t10Live(v.cur.id) : null;
+    const tAvg = TL ? TL.avg : T.avg_points_after_hits != null ? T.avg_points_after_hits : T.avg_points;
     const diff = v.net - tAvg;
     return `<section class="card"><h2>🔝 ${tr("توب 10 آلاف", "Top 10k")}</h2>
       <p class="note">${tr("عيّنة من توب 10 آلاف", "Sample of the top 10,000")} · ${nf.format(T.sample)} ${tr("فريق", "teams")} · ${tr("الجولة", "GW")} ${T.gw} · ${tr("آخر تحديث", "updated")} ${fmtDate.format(upd)}${same ? "" : tr(" (لسه متحدّثتش للجولة دي)", " (not updated for this GW yet)")}</p>
-      ${same ? `<div class="cmp3"><div class="stat"><b>${v.net}</b><span>${tr("نقطك", "Your points")}</span></div><div class="stat"><b>${tAvg}</b><span>${tr("متوسط توب 10k", "Top 10k average")}</span></div><div class="stat"><b class="${diff >= 0 ? "pos" : "neg"}" dir="ltr">${diff >= 0 ? "+" : ""}${diff.toFixed(1)}</b><span>${tr("الفرق", "Difference")}</span></div></div>
-      <p class="note" style="margin-top:6px">${tr("متوسط التوب بيتحسب من النقط الرسمية وقت التحديث بعد خصم التبديلات؛ نقطك لايف بعد الخصم.", "The top-10k average uses official points at update time, after hits; your points are live, after hits.")}</p>` : ""}
+      ${same ? `<div class="cmp3"><div class="stat"><b>${v.net}</b><span>${tr("نقطك", "Your points")}</span></div><div class="stat"><b>${tAvg}</b><span>${TL && v.anyLive ? `<span class="live-dot"></span>` : ""}${tr("متوسط توب 10k", "Top 10k average")}${TL ? tr(" · لايف", " · live") : ""}</span></div><div class="stat"><b class="${diff >= 0 ? "pos" : "neg"}" dir="ltr">${diff >= 0 ? "+" : ""}${diff.toFixed(1)}</b><span>${tr("الفرق", "Difference")}</span></div></div>
+      <p class="note" style="margin-top:6px">${TL ? tr("متوسط التوب بيتحسب لايف من تشكيلات العيّنة ونقط الماتشات دلوقتي (بالتبديلات التلقائية والبونص المؤقت، بعد خصم التبديلات)؛ نقطك لايف بعد الخصم. نسب الملكية والكابتن بتتغير بس عند الديدلاين.", "The top-10k average is computed live from the sampled teams' picks and current match points (auto-subs and provisional bonus included, after hits); your points are live, after hits. Ownership and captaincy only change at the deadline.") : tr("متوسط التوب بيتحسب من النقط الرسمية وقت التحديث بعد خصم التبديلات؛ نقطك لايف بعد الخصم.", "The top-10k average uses official points at update time, after hits; your points are live, after hits.")}</p>` : ""}
       <h4 class="lg-h">${tr("الكابتن عند التوب", "Top 10k captains")}</h4>${caps}
       ${same ? `<p class="note" style="margin-top:6px">${tr("تحت كل لاعب في الملعب: «كل» = ملكيته عند كل المدربين، «10K» = ملكيته عند التوب 10 آلاف.", "Under each player on the pitch: \"All\" = ownership across all managers, \"10K\" = ownership in the top 10,000.")}</p>` : ""}
     </section>`;
@@ -890,6 +925,7 @@
         <h2>🎯 ${tr(`دفرنشال الجولة ${gwN}`, `GW${gwN} differentials`)}</h2>
         <p class="note">${tr("لاعيبة ملكيتهم أقل من 10% ومتوقع إنهم يجيبوا — مرتّبين بالنقط المتوقعة للجولة الجاية من موديل مدرب الكنبة. <b>توقعات تقريبية</b>، مش ضمان.", "Players under 10% ownership expected to deliver — ranked by next-GW expected points from the El Kanaba model. <b>Approximate predictions</b>, not a guarantee.")}</p>
         <div class="w-status"><span class="w-badge">${tr(`اتحدّث للجولة ${gwN}`, `Updated for GW${gwN}`)}</span><span>${live ? `<span class="live-dot"></span>${tr("لايف", "Live")} · ` : ""}${tr("آخر تحديث", "Updated")} ${timeTxt(W.updated || new Date())}</span></div>
+        <p class="note">${tr("النقط والدقايق بتتحدّث لايف كل 20 ثانية وقت الماتشات. الأسعار بتتغير مرة واحدة في اليوم من موقع الفانتازي نفسه (حوالي 3:30 الفجر بتوقيت القاهرة)، والملكية وأرقام الشراء والبيع كل كام دقيقة.", "Points and minutes update live every 20s during matches. Prices change only once a day on FPL's side (around 3:30 AM Cairo); ownership and transfer counts every few minutes.")}</p>
         ${note}
         <div class="w-list">${diffs.map(diffCard).join("") || `<p class="empty">${tr("مفيش دفرنشال دلوقتي.", "No differentials right now.")}</p>`}</div>
         <p class="note" style="margin-top:8px">${tr("الرقم الكبير = نقط متوقعة الجولة الجاية، وتحته مجموع الـ3 جولات. الألوان = صعوبة الماتش (أخضر سهل ← أحمر صعب). القايمة بتتحسب من جديد مع كل ماتش وكل جولة.", "Big number = next-GW expected points, below it the 3-GW total. Colours = fixture difficulty (green easy → red hard). The list is recomputed after every match and every gameweek.")}</p>
@@ -933,7 +969,7 @@
       const fx = await api("fixtures/");
       const fin = fx.filter(fxDone);
       const finKey = fin.map((f) => f.id).join(",");
-      const needBs = !S.bs || Date.now() - (S.bsAt || 0) > 600000 || (W.finKey !== null && finKey !== W.finKey);
+      const needBs = !S.bs || Date.now() - (S.bsAt || 0) > BS_TTL || (W.finKey !== null && finKey !== W.finKey);
       if (needBs) { S.bs = await api("bootstrap-static/"); S.bsAt = Date.now(); }
       if (W.finKey !== null && finKey !== W.finKey) {
         const old = new Set(W.finKey.split(","));
@@ -1260,7 +1296,11 @@
   if (qs && qs.replace(/\D/g, "")) localStorage.setItem(LS_KEY, qs.replace(/\D/g, ""));
   const saved = localStorage.getItem(LS_KEY);
   if (saved) $("#teamId").value = saved;
-  fetch("data/top10k.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).then((d) => { if (d && d.gw) { S.t10 = d; if (S.view && S.page === "team") render(); } }).catch(() => {});
+  function loadT10() {
+    S.t10At = Date.now();
+    fetch("data/top10k.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null)).then((d) => { if (d && d.gw && (!S.t10 || d.updated !== S.t10.updated)) { S.t10 = d; if (S.view && S.page === "team") render(); } }).catch(() => {});
+  }
+  loadT10();
   renderAcct();
   if (AUTH_ENABLED) {
     // load supabase-js only when accounts are on
@@ -1271,7 +1311,7 @@
     document.head.appendChild(sc);
   } else route();
 
-  // live auto refresh: ~60s while a GW match is being played, every 10 min otherwise; paused while the tab is hidden
+  // live auto refresh: every 20s while a GW match is being played, every 60s otherwise; paused while the tab is hidden
   function refreshNow() {
     if (Date.now() < S.pausedUntil) return;
     S.lastRefresh = Date.now();
@@ -1281,8 +1321,13 @@
   }
   S.timer = setInterval(() => {
     if (document.hidden) return;
-    const every = gwLiveNow() ? 60000 : 600000;
+    const every = gwLiveNow() ? LIVE_EVERY : IDLE_EVERY;
     if (Date.now() - S.lastRefresh >= every) refreshNow();
-  }, 15000);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - S.lastRefresh >= (gwLiveNow() ? 60000 : 600000)) refreshNow(); });
+    if (Date.now() - (S.t10At || 0) >= T10_EVERY) loadT10();
+  }, 5000);
+  // back to the tab / app -> refresh right away (unless we refreshed in the last few seconds)
+  const onFocus = () => { if (!document.hidden && Date.now() - S.lastRefresh >= 5000) refreshNow(); };
+  document.addEventListener("visibilitychange", onFocus);
+  window.addEventListener("focus", onFocus);
+  window.addEventListener("pageshow", (ev) => { if (ev.persisted) onFocus(); });
 })();

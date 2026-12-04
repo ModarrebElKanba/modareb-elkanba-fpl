@@ -3,13 +3,15 @@
 Samples every Nth entry of the top 10,000 of the Overall league (314), fetches their picks
 for the current GW politely (one request at a time, small delay) and STOPS on any HTTP 429
 (no retries). Usage: python3 scripts/top10k.py [--step 5] [--delay 0.3]
-Run once per GW after the deadline (and again after the GW ends for final points)."""
+Run once per GW ~30+ min after the deadline (scripts/refresh_top10k.sh does this automatically).
+The browser computes the live top-10k average from "entries" + event/live, so no re-run is needed for final points."""
 import json, time, sys, os, urllib.request, urllib.error, collections, datetime, argparse
 ap = argparse.ArgumentParser(); ap.add_argument("--step", type=int, default=5); ap.add_argument("--delay", type=float, default=0.3)
 A = ap.parse_args()
 H = {"User-Agent": "Mozilla/5.0 (modareb-elkanba-fpl top10k)"}
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "top10k.json")
 class Stop(Exception): pass
+CHIP = {"bboost": 1, "3xc": 2, "freehit": 3, "wildcard": 4, "manager": 5}
 def get(u):
     for i in range(2):  # one extra try only for network errors, never for 429
         try:
@@ -32,7 +34,7 @@ try:
         if d: ids += [r["entry"] for r in d["standings"]["results"]]
         time.sleep(A.delay)
     sample = ids[:10000][::A.step]
-    n = 0; pts = []; net = []; cap = collections.Counter(); own = collections.Counter(); xi = collections.Counter(); eo = collections.Counter(); chips = collections.Counter()
+    n = 0; pts = []; net = []; rows = []; cap = collections.Counter(); own = collections.Counter(); xi = collections.Counter(); eo = collections.Counter(); chips = collections.Counter()
     for i, e in enumerate(sample):
         d = get(f"{B}entry/{e}/event/{gw}/picks/")
         time.sleep(A.delay)
@@ -41,6 +43,11 @@ try:
         eh = d.get("entry_history") or {}
         pts.append(eh.get("points", 0)); net.append(eh.get("points", 0) - eh.get("event_transfers_cost", 0))
         if d.get("active_chip"): chips[d["active_chip"]] += 1
+        # compact picks for live top-10k points in the browser: [15 element ids in position order, captain idx, vice idx, chip, hit]
+        ps = sorted(d["picks"], key=lambda x: x["position"])
+        ci = next((i for i, x in enumerate(ps) if x["is_captain"]), -1)
+        vi = next((i for i, x in enumerate(ps) if x["is_vice_captain"]), -1)
+        rows.append([[x["element"] for x in ps], ci, vi, CHIP.get(d.get("active_chip"), 0), eh.get("event_transfers_cost", 0)])
         for x in d["picks"]:
             own[x["element"]] += 1
             if x["position"] <= 11: xi[x["element"]] += 1
@@ -49,6 +56,8 @@ try:
         if i % 200 == 0: print(i, n, flush=True)
 except Stop as s:
     print(str(s), file=sys.stderr); sys.exit(2)
+if n < 500:
+    print(f"only {n} teams sampled — not writing", file=sys.stderr); sys.exit(3)
 names = {e["id"]: e["web_name"] for e in bs["elements"]}
 pc = lambda c: round(100 * c / n, 1)
 res = {
@@ -59,6 +68,9 @@ res = {
     "captains": [{"id": k, "name": names.get(k), "pct": pc(v)} for k, v in cap.most_common(5)],
     "ownership": {str(k): pc(v) for k, v in own.items() if pc(v) >= 0.1},
     "eo": {str(k): pc(v) for k, v in eo.items() if pc(v) >= 0.1},
+    "chip_codes": {str(v): k for k, v in CHIP.items()},
+    "entries": rows,
 }
-json.dump(res, open(OUT, "w"), ensure_ascii=False, separators=(",", ":"))
+json.dump(res, open(OUT + ".tmp", "w"), ensure_ascii=False, separators=(",", ":"))
+os.replace(OUT + ".tmp", OUT)
 print("wrote", OUT, n, res["avg_points"], res["captains"])

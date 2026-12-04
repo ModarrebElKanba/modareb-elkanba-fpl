@@ -3,16 +3,18 @@
 const BASE = "https://fantasy.premierleague.com/api/";
 
 // [regex, CDN cache seconds]
+// [regex, CDN cache seconds, stale-while-revalidate seconds]
+// Live-moving data is cached only ~15-20s at the edge so every visitor shares one upstream call per window.
 const ROUTES = [
-  [/^bootstrap-static\/$/, 300],
-  [/^fixtures\/$/, 60],
-  [/^entry\/\d{1,10}\/$/, 120],
-  [/^entry\/\d{1,10}\/history\/$/, 300],
-  [/^entry\/\d{1,10}\/event\/\d{1,2}\/picks\/$/, 60],
-  [/^event\/\d{1,2}\/live\/$/, 30],
-  [/^leagues-classic\/\d{1,9}\/standings\/\?page_standings=\d{1,5}$/, 60],
-  [/^leagues-h2h\/\d{1,9}\/standings\/\?page_standings=\d{1,5}$/, 60],
-  [/^element-summary\/\d{1,4}\/$/, 600],
+  [/^bootstrap-static\/$/, 60, 60],
+  [/^fixtures\/$/, 15, 10],
+  [/^entry\/\d{1,10}\/$/, 60, 60],
+  [/^entry\/\d{1,10}\/history\/$/, 120, 120],
+  [/^entry\/\d{1,10}\/event\/\d{1,2}\/picks\/$/, 20, 20],
+  [/^event\/\d{1,2}\/live\/$/, 15, 10],
+  [/^leagues-classic\/\d{1,9}\/standings\/\?page_standings=\d{1,5}$/, 20, 20],
+  [/^leagues-h2h\/\d{1,9}\/standings\/\?page_standings=\d{1,5}$/, 20, 20],
+  [/^element-summary\/\d{1,4}\/$/, 300, 300],
 ];
 
 module.exports = async function handler(req, res) {
@@ -26,7 +28,7 @@ module.exports = async function handler(req, res) {
     res.statusCode = 400;
     return res.end(JSON.stringify({ error: "bad_path" }));
   }
-  const ttl = route[1];
+  const ttl = route[1], swr = route[2];
   try {
     const r = await fetch(BASE + p, {
       headers: { "User-Agent": "Mozilla/5.0 (modareb-elkanba-fpl)", Accept: "application/json" },
@@ -49,7 +51,7 @@ module.exports = async function handler(req, res) {
     }
     const body = await r.text();
     res.statusCode = 200;
-    res.setHeader("Cache-Control", `public, s-maxage=${ttl}, stale-while-revalidate=${ttl * 2}`);
+    res.setHeader("Cache-Control", `public, max-age=0, s-maxage=${ttl}, stale-while-revalidate=${swr}`);
     return res.end(body);
   } catch (e) {
     res.statusCode = 502;

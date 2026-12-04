@@ -45,16 +45,29 @@ Team search stays open. «قارن» (and later «قيّم تشكيلتي») nee
 (and 2 mails/hour), so public sign-ups won't receive the confirmation mail. Either turn "Confirm email" OFF
 (Authentication → Sign In / Providers → Email) or add custom SMTP (Brevo/Resend…) before launch.
 
-### Refreshing «توب 10 آلاف» (once per GW)
+### Refreshing «توب 10 آلاف» (once per GW, automatic)
 
 ```
-python3 scripts/top10k.py            # ~2,000 of the top 10k (every 5th), 1 request at a time + 0.3 s delay
+scripts/refresh_top10k.sh --push     # safe to run every 30 min; log: ~/workspace/modareb-elkanaba/public-fpl-app-logs/refresh_top10k.log
 ```
 
-It reads league 314 (Overall) standings pages 1–200, samples every 5th entry, fetches their current-GW picks,
-and writes `data/top10k.json` (`gw`, `updated`, `sample`, `avg_points`, `captains`, `ownership`, `eo`). It stops
-immediately on any HTTP 429 (no retries) and leaves the old file untouched. Run it after the deadline (captaincy /
-ownership) and again after the GW ends (final average), then commit `data/top10k.json`. Takes ~20–30 min. To be scheduled later.
+The runner makes one bootstrap-static call; it only re-samples when the current GW's deadline is 30+ min old and
+`data/top10k.json` is for an older GW. It checks GitHub main still has the same `data/top10k.json`, runs
+`scripts/top10k.py` (league 314 pages 1–200, every 5th of the top 10k, one request at a time + 0.3 s delay,
+stops on any HTTP 429 with no retry, ~25–30 min), then pushes only `data/top10k.json` to main through the Muse
+GitHub connector (normal write approval) and records the commit in the adjacent sync record.
+
+`data/top10k.json` stores `gw`, `updated`, `sample`, `avg_points`, `captains`, `ownership`, `eo` **and `entries`**
+(each sampled team's 15 picks in position order, captain/vice index, chip code, hit). The browser rebuilds every
+sampled team's score from `entries` + `event/{gw}/live/` (auto-subs, provisional bonus, hits), so the top-10k
+average moves live during matches. Ownership / captaincy % only change at the deadline.
+
+### Refresh cadence
+
+- Browser: every 20 s while a GW match is live, every 60 s otherwise, immediately when the tab/app comes back;
+  paused while hidden. bootstrap-static (prices, ownership, transfers, news) every 3 min; top10k.json every 10 min.
+- Edge cache (`api/fpl.js`): live/fixtures 15 s, picks/standings 20 s, bootstrap/entry 60 s, history 120 s.
+- FPL itself changes prices once a day (~03:30 Cairo) and posts official ranks only after matches.
 
 ## How it works
 
