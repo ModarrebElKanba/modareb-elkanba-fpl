@@ -105,3 +105,16 @@ node dev/server.js        # http://localhost:3000  (Node 18+)
 (`dev/` is excluded from deployment by `.vercelignore`.)
 
 Unofficial fan project; not affiliated with the Premier League. Data © Fantasy Premier League.
+
+## «إحصائيات الكنبة» / Kanaba Stats tab (`#/stats`, added 2026-12-04, app.js v9)
+- Every PL player from `bootstrap-static`, filtered by position / club / name search, sorted by any stat (asc/desc), optional "90+ min only" filter, paginated 30 at a time. Each list row is compact (photo, crest, price, ownership, form, points, 8 position-specific numbers, strength/weakness chips).
+- Strengths («ميزة», green) / weakness («عيب», red) chips are rule-based vs position peers with 270+ minutes (`traits()` in stats.js), never invented.
+- Tap a player → his own sheet: real FPL photo, every season stat grouped in sections (FPL / attack / creation / defence / duels / GK / discipline / physical), season shot map, last 3 matches (points + stats + per-match shot map), next 3 fixtures (crest, H/A, Cairo time, FDR) and one «عرض المزيد» button expanding both lists. `element-summary/{id}` is fetched only on tap (5-min client cache).
+- Data sources:
+  1. Official FPL API via `api/fpl.js` (live, same refresh tiers as the rest of the app).
+  2. **FPL-Core-Insights CSV files** (olbauday/FPL-Core-Insights, data only — none of its code is run), served by the serverless function `api/kstats.js`: `/api/kstats?mode=season` (season totals, ~75 KB) and `/api/kstats?player=<fplId>` (per-match rows + shots; 404 if the source has no PL minutes for him). It fetches the current-season `players.csv` plus `By Gameweek/GW*/playermatchstats.csv` and `shots.csv` straight from raw.githubusercontent.com in parallel, keeps PL rows (`-prem-`), maps `player_code` → FPL `code` → element id, and aggregates exactly like `scripts/build_playerstats.py` (output verified identical). Module-memory cache 6 h + edge `s-maxage=21600, stale-while-revalidate=86400`, so it refreshes by itself daily with no GitHub pushes. Cold start ≈3 s locally. 429 from a source → stop, no retries; a failed refresh keeps serving the last good copy. Personal fields (birth date, height, nationality) are not included. Columns empty in the source are dropped (currently big_chances_missed, successful_dribbles, tackles, corners, offsides, …).
+     `scripts/build_playerstats.py` stays as a **local tool only** (writes `data/playerstats.json` + `data/pm/`, both git/vercel-ignored, not used by the site).
+  3. **ESPN unofficial keyless API** via `api/espn.js` (`/api/espn?date=YYYYMMDD`): secondary source, used only for gameweeks newer than the CSV file or for live matches (shots, shots on target, per-shot list). Sanity checks drop impossible values; edge cache 30 s live / 2 min / 6 h finished; 429/403 → stop, no retries. Client throttles to one date per 30 s.
+- Daily refresh: automatic through `api/kstats.js` caching (nothing to push).
+- Code layout: `app.js` (core app, shares helpers on `window.MK`), `watch.js` («لعيبة تتابعها»), `stats.js` (this tab) — loaded in that order; page modules register in `MK.pages` and show themselves if their page is already open at boot.
+- Screenshots: `node dev/server.js` then `node dev/shot_stats.js <outDir> [en]`.
