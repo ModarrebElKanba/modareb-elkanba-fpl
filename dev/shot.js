@@ -10,12 +10,12 @@ const fs = require("fs"), crypto = require("crypto");
   const ROOT = require("path").join(__dirname, "..");
   await pg.route("https://app.test/**", async (route) => {
     const u = new URL(route.request().url());
-    if (u.pathname === "/api/fpl") {
+    if (u.pathname === "/api/fpl" || u.pathname === "/api/espn") {
       const r = await fetch("http://localhost:3000" + u.pathname + u.search);
       return route.fulfill({ status: r.status, contentType: "application/json", body: await r.text() });
     }
     const f = require("path").join(ROOT, u.pathname === "/" ? "index.html" : u.pathname);
-    const ct = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml" }[require("path").extname(f)];
+    const ct = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".json": "application/json" }[require("path").extname(f)];
     try { return route.fulfill({ status: 200, contentType: ct, body: fs.readFileSync(f) }); } catch (_) { return route.fulfill({ status: 404, body: "" }); }
   });
   pg.on("console", (m) => console.log("console:", m.type(), m.text()));
